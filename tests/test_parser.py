@@ -88,6 +88,31 @@ def test_explicit_episode_parts_ignore_leading_collection_track_number():
     assert (first.part_label, second.part_label) == ('Teil 1', 'Teil 2')
 
 
+def test_sherlock_fall_parts_are_grouped_despite_collection_track_numbers():
+    first = parse_audio_path(
+        r'Z:\Sherlock Holmes\Sherlock Holmes - Die alten Fälle (Reloaded)_ Ultimative Sammlung Volume 1\001 - Fall 1_ Das Haus bei den Blutbuchen, Teil 1.mp3'
+    )
+    second = parse_audio_path(
+        r'Z:\Sherlock Holmes\Sherlock Holmes - Die alten Fälle (Reloaded)_ Ultimative Sammlung Volume 1\002 - Fall 1_ Das Haus bei den Blutbuchen, Teil 2.mp3'
+    )
+    assert first and second
+    assert first.episode_number == second.episode_number == '001'
+    assert first.episode_key == second.episode_key
+    assert first.episode_title == second.episode_title == 'Das Haus bei den Blutbuchen'
+    assert (first.track_number, second.track_number) == (1, 2)
+
+
+def test_sherlock_lettered_europa_episodes_are_not_merged_as_sides():
+    first = parse_audio_path(
+        r'Z:\Sherlock Holmes (EUROPA)\CD-Version\Sherlock Holmes 003A - Im Dienste ihrer Majestät.mp3'
+    )
+    second = parse_audio_path(
+        r'Z:\Sherlock Holmes (EUROPA)\CD-Version\Sherlock Holmes 003B - Das Familienritual.mp3'
+    )
+    assert first and second
+    assert first.episode_key != second.episode_key
+
+
 def test_episode_folder_wins_over_titles_after_embedded_track_numbers():
     first = parse_audio_path(
         r'Z:\TKKG CD Rip\TKKG 117 - Im Schloss der schlafenden Vampire\TKKG - Im Schloss der schlafenden Vampire - 01 - Auftrag für den Brandstifter.mp3'

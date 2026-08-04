@@ -227,6 +227,7 @@ def test_series_page_handles_mixed_numbered_and_unnumbered_tracks():
         response = client.get(f'/series/{series_id}')
         assert response.status_code == 200
         assert response.text.index('01.mp3') < response.text.index('without.mp3')
+        assert '<details open' not in response.text
 
 
 def test_episode_detail_offers_manual_number_and_title_correction():

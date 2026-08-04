@@ -16,8 +16,8 @@ TRACK_IN_NAME = re.compile(r'\btrack\s*[#._ -]*(\d{1,3})\b', re.I)
 LEADING_TRACK = re.compile(r'^(\d{1,3})\s*[. _-]+\s*(.+)$', re.I)
 MIDDLE_TRACK = re.compile(r'^.+?\s+-\s+(\d{1,3})\s+-\s+(.+)$', re.I)
 PAREN_TRACK = re.compile(r'^\((\d{1,3})\)\s*(?:\[[^]]+\]\s*)?(.+)$', re.I)
-EXPLICIT_FOLGE_PART = re.compile(
-    r'^\d{1,4}\s*[-_. ]+\s*folge\s*(\d{1,4})\s*[-_:., ]+\s*(.+?)'
+EXPLICIT_EPISODE_PART = re.compile(
+    r'^\d{1,4}\s*[-_. ]+\s*(?:folge|fall)\s*(\d{1,4})\s*[-_:., ]+\s*(.+?)'
     r'(?:\s*[,(_ -]+\s*teil\s*(\d{1,3})\)?)?$', re.I,
 )
 SPECIAL_CONTAINER = re.compile(r'\b(?:special|sonder)(?:\s*[-_/]?\s*folgen?)?\b', re.I)
@@ -171,7 +171,7 @@ def parse_audio_path(path_text: str) -> ParsedAudio | None:
     track_match = TRACK_ONLY.match(path.stem.strip())
     deep_enough = len(parts) > root_index + 2
     part = _part_info(path.stem)
-    explicit_part = EXPLICIT_FOLGE_PART.match(path.stem.strip())
+    explicit_part = EXPLICIT_EPISODE_PART.match(path.stem.strip())
     episode_folder = _episode_folder(path, root_index)
     generic_track_number, generic_track_title = _generic_track_info(path.stem)
 
