@@ -17,6 +17,63 @@ def test_dashboard_is_runnable():
     assert "Hörspielarchiv" in response.text
 
 
+def test_search_and_statistics_pages_are_available():
+    with TestClient(app) as client:
+        search = client.get('/search', params={'q': 'nicht-vorhandener-testbegriff'})
+        statistics = client.get('/statistics')
+    assert search.status_code == 200
+    assert 'Archiv durchsuchen' in search.text
+    assert 'Keine passenden Folgen gefunden' in search.text
+    assert statistics.status_code == 200
+    assert 'Sammlungsstatistik' in statistics.text
+
+
+def test_reanalysis_page_and_confirmed_series_processing():
+    with TestClient(app) as client:
+        with SessionLocal() as db:
+            series = Series(name='Reanalysis-Web-Test')
+            db.add(series)
+            db.flush()
+            episode_ids = []
+            for index in (1, 2):
+                episode = Episode(series_id=series.id, source_key=f'reanalysis-{index}',
+                                  episode_number='001', detected_title=f'Teil {index}', confidence=80)
+                db.add(episode)
+                db.flush()
+                episode_ids.append(episode.id)
+                path = rf'Z:\Reanalysis-Web-Test\001 - Pilot\{index:02d} - Teil.mp3'
+                db.add(Track(episode_id=episode.id, original_path=path,
+                             filename=f'{index:02d} - Teil.mp3', extension='mp3'))
+            db.commit()
+            series_id = series.id
+        page = client.get('/reanalysis')
+        assert page.status_code == 200
+        assert 'Reanalysis-Web-Test' in page.text
+        response = client.post('/reanalysis/apply', data={'series_id': series_id},
+                               follow_redirects=False)
+        assert response.status_code == 303
+        assert 'processed=1' in response.headers['location']
+    with SessionLocal() as db:
+        assert db.scalar(select(func.count()).select_from(Episode).where(
+            Episode.series_id == series_id)) == 1
+
+
+def test_series_can_be_renamed_from_reanalysis():
+    with TestClient(app) as client:
+        with SessionLocal() as db:
+            series = Series(name='Captian Rename Test')
+            db.add(series)
+            db.commit()
+            series_id = series.id
+        response = client.post(f'/series/{series_id}/rename', data={
+            'name': 'Captain Rename Test', 'return_to': 'reanalysis',
+        }, follow_redirects=False)
+        assert response.status_code == 303
+        assert response.headers['location'] == '/reanalysis?renamed=1'
+    with SessionLocal() as db:
+        assert db.get(Series, series_id).name == 'Captain Rename Test'
+
+
 def test_openapi_is_available():
     with TestClient(app) as client:
         response = client.get("/openapi.json")
@@ -228,6 +285,31 @@ def test_series_page_handles_mixed_numbered_and_unnumbered_tracks():
         assert response.status_code == 200
         assert response.text.index('01.mp3') < response.text.index('without.mp3')
         assert '<details open' not in response.text
+
+
+def test_series_page_shows_owned_media_badges_without_opening_details():
+    with TestClient(app) as client:
+        with SessionLocal() as db:
+            series = Series(name='Visible-Media-Badge-Test')
+            db.add(series)
+            db.flush()
+            episode = Episode(series_id=series.id, source_key='media-badge',
+                              episode_number='001', detected_title='Medientest', confidence=90)
+            db.add(episode)
+            db.flush()
+            db.add_all([
+                Track(episode_id=episode.id, original_path=r'Z:\Badge\one.mp3',
+                      filename='one.mp3', extension='mp3'),
+                MediaItem(episode_id=episode.id, medium='mc', owned=True),
+                MediaItem(episode_id=episode.id, medium='cd', owned=False),
+            ])
+            db.commit()
+            series_id = series.id
+        response = client.get(f'/series/{series_id}')
+        assert response.status_code == 200
+        assert '>Digital<' in response.text
+        assert '>MC vorhanden<' in response.text
+        assert '>CD vorhanden<' not in response.text
 
 
 def test_episode_detail_offers_manual_number_and_title_correction():

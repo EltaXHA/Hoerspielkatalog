@@ -11,6 +11,7 @@ from sqlalchemy import func, inspect, or_, select, text
 from sqlalchemy.orm import Session, selectinload
 
 from .database import Base, SessionLocal, create_database_backup, engine
+from .archive_browser import SearchFilters, archive_statistics, search_archive
 from .duplicate_repair import analyze_duplicate_tracks
 from .importers import (import_directory_listing, preview_directory_listing,
                         refresh_cover_paths)
@@ -19,6 +20,7 @@ from .models import (Episode, ImportRun, LearningRule, MediaItem,
 from .preview_store import preview_store
 from .reference_catalog import (compare_catalog, import_reference_catalog,
                                 preview_reference_catalog)
+from .reanalysis import analyze_existing_collection
 from .settings import (get_collection_root, is_within_collection,
                        set_collection_root)
 from .series_variants import analyze_series_variants
@@ -117,9 +119,29 @@ def dashboard(request: Request, q: str = '', db: Session = Depends(get_db)):
     return templates.TemplateResponse(request, 'dashboard.html', {'stats': stats, 'rows': rows, 'q': q, 'collection_root': get_collection_root(db)})
 
 
+@app.get('/search', response_class=HTMLResponse)
+def archive_search(request: Request, q: str = '', heard: str = '', favorite: str = '',
+                   wishlist: str = '', medium: str = '', status: str = '',
+                   sort: str = 'series', page: int = 1, db: Session = Depends(get_db)):
+    result = search_archive(db, SearchFilters(
+        q=q, heard=heard, favorite=favorite, wishlist=wishlist,
+        medium=medium, status=status, sort=sort, page=page,
+    ))
+    return templates.TemplateResponse(request, 'search.html', {'result': result})
+
+
+@app.get('/statistics', response_class=HTMLResponse)
+def statistics_page(request: Request, db: Session = Depends(get_db)):
+    return templates.TemplateResponse(request, 'statistics.html', {
+        'statistics': archive_statistics(db),
+    })
+
+
 @app.get('/series/{series_id}', response_class=HTMLResponse)
 def series_detail(series_id: int, request: Request, db: Session = Depends(get_db)):
-    series = db.scalar(select(Series).where(Series.id == series_id).options(selectinload(Series.episodes).selectinload(Episode.tracks)))
+    series = db.scalar(select(Series).where(Series.id == series_id).options(
+        selectinload(Series.episodes).selectinload(Episode.tracks),
+        selectinload(Series.episodes).selectinload(Episode.media_items)))
     if not series:
         return HTMLResponse('Serie nicht gefunden', status_code=404)
     episodes = sorted(series.episodes, key=lambda e: (e.display_number or '99999', e.display_title.casefold()))
@@ -300,6 +322,69 @@ def duplicate_page(request: Request, q: str = '', db: Session = Depends(get_db))
         'batch_count': request.query_params.get('batch_count'),
         'backup': request.query_params.get('backup'),
     })
+
+
+@app.get('/reanalysis', response_class=HTMLResponse)
+def reanalysis_page(request: Request, q: str = '', db: Session = Depends(get_db)):
+    summaries = analyze_existing_collection(db)
+    if q.strip():
+        summaries = [item for item in summaries
+                     if q.strip().casefold() in item.series_name.casefold()]
+    return templates.TemplateResponse(request, 'reanalysis.html', {
+        'summaries': summaries, 'q': q,
+        'processed': request.query_params.get('processed'),
+        'backup': request.query_params.get('backup'),
+        'renamed': request.query_params.get('renamed'),
+    })
+
+
+@app.post('/reanalysis/apply')
+def apply_reanalysis(series_id: int = Form(...), db: Session = Depends(get_db)):
+    summary = next((item for item in analyze_existing_collection(db)
+                    if item.series_id == series_id), None)
+    if summary is None:
+        return HTMLResponse('Keine sichere Neuanalyse für diese Serie gefunden.', status_code=404)
+    backup_path = create_database_backup('vor-bestands-neuanalyse')
+    processed = 0
+    try:
+        for proposal in [*summary.safe_proposals, *summary.edition_proposals]:
+            episodes = list(db.scalars(select(Episode).where(
+                Episode.series_id == series_id,
+                Episode.id.in_(proposal.episode_ids)).options(
+                selectinload(Episode.tracks), selectinload(Episode.media_items))).all())
+            if len(episodes) != len(proposal.episode_ids):
+                continue
+            _merge_episode_group(db, episodes, proposal.episode_number or '',
+                                 proposal.episode_title)
+            processed += 1
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    backup_name = backup_path.name if backup_path else 'Testdatenbank'
+    return RedirectResponse(
+        f'/reanalysis?processed={processed}&backup={backup_name}', status_code=303)
+
+
+@app.post('/series/{series_id}/rename')
+def rename_series(series_id: int, name: str = Form(...), return_to: str = Form(''),
+                  db: Session = Depends(get_db)):
+    series = db.get(Series, series_id)
+    new_name = ' '.join(name.split()).strip()
+    if series is None:
+        return HTMLResponse('Serie nicht gefunden', status_code=404)
+    if not new_name or len(new_name) > 255:
+        return HTMLResponse('Bitte einen gültigen Seriennamen angeben.', status_code=400)
+    collision = db.scalar(select(Series.id).where(
+        func.lower(Series.name) == new_name.casefold(), Series.id != series_id))
+    if collision:
+        return HTMLResponse('Eine andere Serie verwendet diesen Namen bereits.', status_code=409)
+    create_database_backup('vor-serien-umbenennung')
+    series.name = new_name
+    db.commit()
+    if return_to == 'reanalysis':
+        return RedirectResponse('/reanalysis?renamed=1', status_code=303)
+    return RedirectResponse(f'/series/{series_id}', status_code=303)
 
 
 @app.post('/duplicates/batch')

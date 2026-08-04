@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Bestand neu analysieren – Hörspielarchiv{% endblock %}
+{% block content %}
+<a class="back" href="/duplicates">← Zurück zu den Dubletten</a>
+<section class="hero"><div><h1>Gesamten Bestand neu analysieren</h1><p>Die vorhandenen Audiodateien werden mit den neuesten Erkennungsregeln geprüft. Bereits importierte Pfade müssen dafür nicht erneut eingelesen werden.</p></div></section>
+{% if processed %}<div class="notice"><strong>{{ processed }} Folgen wurden automatisch neu geordnet.</strong> Sicherung: <code>backups/{{ backup }}</code></div>{% endif %}
+{% if renamed %}<div class="notice">Der Serienname wurde korrigiert. Vorher wurde automatisch eine Datenbanksicherung erstellt.</div>{% endif %}
+<div class="notice warning"><strong>Sicherheitsprinzip:</strong> Es werden nur überschneidungsfreie Gruppen verarbeitet. Widersprüchliche Fälle bleiben unangetastet.</div>
+<form class="duplicate-filter" method="get"><input name="q" value="{{ q }}" placeholder="Serie filtern, z. B. Blitz"><button type="submit">Filtern</button>{% if q %}<a class="button secondary" href="/reanalysis">Filter entfernen</a>{% endif %}</form>
+<section class="proposal-list">
+{% for item in summaries %}<article class="panel reanalysis-row">
+  <div><p class="eyebrow">Serie</p><h2>{{ item.series_name }}</h2><p><strong>{{ item.automatic_groups }}</strong> neue Folgen aus <strong>{{ item.affected_entries }}</strong> bisherigen Einträgen · {{ item.track_count }} Tracks</p>{% if item.safe_proposals %}<p class="hint">{{ item.safe_proposals|length }} eindeutige Mehrtrack-Gruppen</p>{% endif %}{% if item.edition_proposals %}<p class="hint">{{ item.edition_proposals|length }} passende Ausgabevarianten mit gleicher Folgennummer</p>{% endif %}{% if item.blocked_proposals %}<p class="hint">{{ item.blocked_proposals }} widersprüchliche Gruppen bleiben gesperrt.</p>{% endif %}
+  <details class="rename-series"><summary>Seriennamen korrigieren</summary><form method="post" action="/series/{{ item.series_id }}/rename"><input type="hidden" name="return_to" value="reanalysis"><label>Neuer Serienname<input name="name" value="{{ item.series_name }}" required maxlength="255"></label><button class="secondary" type="submit">Namen speichern</button></form></details></div>
+  <form method="post" action="/reanalysis/apply" onsubmit="return confirm('Alle sicheren Vorschläge dieser Serie automatisch anwenden? Zuvor wird eine Datenbanksicherung erstellt.')"><input type="hidden" name="series_id" value="{{ item.series_id }}"><button type="submit">Serie sicher neu ordnen</button></form>
+</article>{% else %}<div class="empty"><h2>Keine sicheren Neuordnungen mehr offen</h2><p>Der vorhandene Bestand entspricht den aktuellen Erkennungsregeln.</p></div>{% endfor %}
+</section>
+{% endblock %}

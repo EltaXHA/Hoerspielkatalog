@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}Sammlungsstatistik – Hörspielarchiv{% endblock %}
+{% block content %}
+<section class="hero"><div><h1>Sammlungsstatistik</h1><p>Der aktuelle Stand deines lokalen Archivs.</p></div><a class="button" href="/search">Archiv durchsuchen</a></section>
+<section class="stats statistics-grid"><article><strong>{{ statistics.series }}</strong><span>Serien</span></article><article><strong>{{ statistics.episodes }}</strong><span>Folgen</span></article><article><strong>{{ statistics.tracks }}</strong><span>Audiodateien</span></article><article><strong>{{ statistics.review }}</strong><span>noch zu prüfen</span></article><article><strong>{{ statistics.heard }}</strong><span>gehört</span></article><article><strong>{{ statistics.unheard }}</strong><span>noch nicht gehört</span></article><article><strong>{{ statistics.favorites }}</strong><span>Lieblingsfolgen</span></article><article><strong>{{ statistics.wishlist }}</strong><span>Wunschliste</span></article></section>
+<section class="statistics-columns">
+  <article class="panel"><h2>Medien in der Sammlung</h2><div class="medium-stat"><span>Digital / MP3</span><strong>{{ statistics.media_counts.digital }}</strong></div><div class="medium-stat"><span>MC</span><strong>{{ statistics.media_counts.mc }}</strong></div><div class="medium-stat"><span>LP</span><strong>{{ statistics.media_counts.lp }}</strong></div><div class="medium-stat"><span>CD</span><strong>{{ statistics.media_counts.cd }}</strong></div></article>
+  <article class="panel"><h2>Größte Serien</h2><ol class="largest-series">{% for series, count in statistics.largest_series %}<li><a href="/series/{{ series.id }}">{{ series.name }}</a><strong>{{ count }}</strong></li>{% else %}<li>Noch keine Serien vorhanden.</li>{% endfor %}</ol></article>
+</section>
+{% endblock %}

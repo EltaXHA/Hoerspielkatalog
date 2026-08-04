@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Archiv durchsuchen – Hörspielarchiv{% endblock %}
+{% block content %}
+<section class="hero"><div><h1>Archiv durchsuchen</h1><p>Finde Folgen serienübergreifend und kombiniere mehrere Filter.</p></div><a class="button secondary" href="/statistics">Sammlungsstatistik</a></section>
+<form class="search-filters panel" method="get" action="/search">
+  <label class="wide">Suchbegriff<input name="q" value="{{ result.filters.q }}" placeholder="Serie, Folgentitel oder Nummer"></label>
+  <label>Gehört<select name="heard"><option value="">Alle</option><option value="yes" {% if result.filters.heard == 'yes' %}selected{% endif %}>Ja</option><option value="no" {% if result.filters.heard == 'no' %}selected{% endif %}>Nein</option></select></label>
+  <label>Lieblingsfolge<select name="favorite"><option value="">Alle</option><option value="yes" {% if result.filters.favorite == 'yes' %}selected{% endif %}>Ja</option><option value="no" {% if result.filters.favorite == 'no' %}selected{% endif %}>Nein</option></select></label>
+  <label>Wunschliste<select name="wishlist"><option value="">Alle</option><option value="yes" {% if result.filters.wishlist == 'yes' %}selected{% endif %}>Ja</option><option value="no" {% if result.filters.wishlist == 'no' %}selected{% endif %}>Nein</option></select></label>
+  <label>Medium<select name="medium"><option value="">Alle</option>{% for key, label in [('digital', 'Digital / MP3'), ('mc', 'MC'), ('lp', 'LP'), ('cd', 'CD')] %}<option value="{{ key }}" {% if result.filters.medium == key %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+  <label>Erkennung<select name="status"><option value="">Alle</option><option value="recognized" {% if result.filters.status == 'recognized' %}selected{% endif %}>Erkannt</option><option value="corrected" {% if result.filters.status == 'corrected' %}selected{% endif %}>Korrigiert</option><option value="review" {% if result.filters.status == 'review' %}selected{% endif %}>Zu prüfen</option></select></label>
+  <label>Sortierung<select name="sort"><option value="series" {% if result.filters.sort == 'series' %}selected{% endif %}>Serie und Folgennummer</option><option value="title" {% if result.filters.sort == 'title' %}selected{% endif %}>Titel</option><option value="number" {% if result.filters.sort == 'number' %}selected{% endif %}>Folgennummer</option></select></label>
+  <div class="filter-actions"><button type="submit">Ergebnisse anzeigen</button><a class="button secondary" href="/search">Filter zurücksetzen</a></div>
+</form>
+<div class="result-head"><h2>{{ result.total }} Treffer</h2>{% if result.pages > 1 %}<span>Seite {{ result.page }} von {{ result.pages }}</span>{% endif %}</div>
+<section class="search-results">
+{% for episode in result.episodes %}
+<a class="search-result" href="/episodes/{{ episode.id }}">
+  <img src="/episodes/{{ episode.id }}/cover" alt="Cover {{ episode.display_title }}" loading="lazy">
+  <div><p class="eyebrow">{{ episode.series.name }}</p><h3>{% if episode.display_number %}Folge {{ episode.display_number }} · {% endif %}{{ episode.display_title }}</h3><p>{{ episode.tracks|length }} Audiodatei{% if episode.tracks|length != 1 %}en{% endif %}</p></div>
+  <div class="result-badges">{% if episode.heard %}<span>gehört</span>{% endif %}{% if episode.favorite %}<span>Liebling</span>{% endif %}{% if episode.wishlist %}<span>Wunschliste</span>{% endif %}{% for item in episode.media_items if item.owned and item.medium != 'digital' %}<span>{{ item.medium|upper }}</span>{% endfor %}<span class="{{ episode.recognition_status }}">{{ episode.recognition_status }}</span></div>
+</a>
+{% else %}<div class="empty"><h2>Keine passenden Folgen gefunden</h2><p>Entferne einzelne Filter oder verwende einen kürzeren Suchbegriff.</p></div>{% endfor %}
+</section>
+{% if result.pages > 1 %}<nav class="pagination">
+{% for target_page, label in [(result.page - 1, '← Vorherige Seite'), (result.page + 1, 'Nächste Seite →')] %}{% if target_page >= 1 and target_page <= result.pages %}<form method="get" action="/search">{% for name in ['q','heard','favorite','wishlist','medium','status','sort'] %}<input type="hidden" name="{{ name }}" value="{{ result.filters|attr(name) }}">{% endfor %}<input type="hidden" name="page" value="{{ target_page }}"><button class="secondary">{{ label }}</button></form>{% endif %}{% endfor %}
+</nav>{% endif %}
+{% endblock %}

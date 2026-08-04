@@ -22,6 +22,6 @@
 
 ## Milestone 4 – Komfort und Austausch
 
-- Suche, Filter und Statistiken
+- Suche, Filter und Statistiken (umgesetzt auf `codex/milestone-4-search`)
 - Export, Sicherung und Wiederherstellung
 - paketierter lokaler Windows-Start
