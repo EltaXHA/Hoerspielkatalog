@@ -253,3 +253,37 @@ def test_episode_detail_offers_manual_number_and_title_correction():
         corrected = db.get(Episode, episode_id)
         assert corrected.manual_number == '201'
         assert corrected.manual_title == 'Vom Goldschatz besessen'
+
+
+def test_confirmed_collection_split_moves_only_clear_volume_entries():
+    with TestClient(app) as client:
+        with SessionLocal() as db:
+            source = Series(name='Collection-Split-Test')
+            db.add(source)
+            db.flush()
+            targets = ('Unterserie Alpha', 'Unterserie Beta')
+            episode_ids = []
+            for index, target_name in enumerate(targets, 1):
+                episode = Episode(series_id=source.id, source_key=f'split-{index}',
+                                  episode_number=f'{index:03d}', detected_title='Test', confidence=90)
+                db.add(episode)
+                db.flush()
+                episode_ids.append(episode.id)
+                path = (rf'Z:\Collection-Split-Test\{target_name} - Ultimative Sammlung Volume 1'
+                        rf'\{index:03d} - Test.mp3')
+                db.add(Track(episode_id=episode.id, original_path=path,
+                             filename=f'{index:03d} - Test.mp3', extension='mp3'))
+            db.commit()
+            source_id = source.id
+        preview = client.get('/duplicates/collections')
+        assert preview.status_code == 200
+        assert 'Unterserie Alpha' in preview.text
+        response = client.post('/duplicates/collections/split', data={
+            'source_id': source_id,
+        }, follow_redirects=False)
+        assert response.status_code == 303
+        assert 'split=2' in response.headers['location']
+    with SessionLocal() as db:
+        assert db.get(Series, source_id) is None
+        moved = db.scalars(select(Episode).where(Episode.id.in_(episode_ids))).all()
+        assert {episode.series.name for episode in moved} == set(targets)

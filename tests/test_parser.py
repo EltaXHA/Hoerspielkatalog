@@ -113,6 +113,25 @@ def test_sherlock_lettered_europa_episodes_are_not_merged_as_sides():
     assert first.episode_key != second.episode_key
 
 
+def test_prefixed_van_dusen_fall_parts_are_grouped():
+    first = parse_audio_path(
+        r'Z:\Professor van Dusen\Professor van Dusen - Die neuen Fälle_ Ultimative Sammlung Volume 1\001. Professor van Dusen - Die neuen Fälle, Fall 1_ Professor van Dusen im Spukhaus, Teil 1.mp3'
+    )
+    second = parse_audio_path(
+        r'Z:\Professor van Dusen\Professor van Dusen - Die neuen Fälle_ Ultimative Sammlung Volume 1\002. Professor van Dusen - Die neuen Fälle, Fall 1_ Professor van Dusen im Spukhaus, Teil 2.mp3'
+    )
+    next_fall = parse_audio_path(
+        r'Z:\Professor van Dusen\Professor van Dusen - Die neuen Fälle_ Ultimative Sammlung Volume 1\030. Professor van Dusen - Die neuen Fälle, Fall 2_ Stimmen aus dem Jenseits, Teil 1.mp3'
+    )
+    assert first and second and next_fall
+    assert first.episode_number == second.episode_number == '001'
+    assert first.episode_title == second.episode_title == 'Professor van Dusen im Spukhaus'
+    assert first.episode_key == second.episode_key
+    assert (first.track_number, second.track_number) == (1, 2)
+    assert next_fall.episode_number == '002'
+    assert next_fall.episode_key != first.episode_key
+
+
 def test_episode_folder_wins_over_titles_after_embedded_track_numbers():
     first = parse_audio_path(
         r'Z:\TKKG CD Rip\TKKG 117 - Im Schloss der schlafenden Vampire\TKKG - Im Schloss der schlafenden Vampire - 01 - Auftrag für den Brandstifter.mp3'

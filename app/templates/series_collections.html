@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Sammelserien aufteilen – Hörspielarchiv{% endblock %}
+{% block content %}
+<a class="back" href="/duplicates">← Zurück zu den Dubletten</a>
+<h1>Sammelordner in Serien aufteilen</h1>
+<p>Die Vorschau erkennt ausdrücklich benannte Sammlungs-Volumes und ordnet deren Folgen den enthaltenen Unterserien zu. Dateien und persönliche Angaben bleiben unverändert.</p>
+{% if split %}<div class="notice"><strong>{{ split }} Einträge wurden aufgeteilt, {{ created }} Serien neu angelegt.</strong> Sicherung: <code>backups/{{ backup }}</code></div>{% endif %}
+<div class="notice warning"><strong>Sicherheitsgrenze:</strong> Direkte Dateien, normale Folgenordner und nicht eindeutige Pfade werden nicht verschoben.</div>
+<section class="proposal-list">
+{% for proposal in proposals %}
+<article class="panel">
+  <p class="eyebrow">Bisherige Sammelserie</p>
+  <h2>{{ proposal.source_name }}</h2>
+  <p>{{ proposal.movable_episodes }} eindeutig zugeordnete Einträge{% if proposal.unresolved_episodes %} · {{ proposal.unresolved_episodes }} bleiben unangetastet{% endif %}</p>
+  <div class="table-scroll"><table><thead><tr><th>Neue Serie</th><th>Einträge</th><th>Tracks</th><th>Erkannte Volume-Ordner</th></tr></thead><tbody>
+  {% for group in proposal.groups %}<tr><td><strong>{{ group.target_name }}</strong></td><td>{{ group.episode_ids|length }}</td><td>{{ group.track_count }}</td><td><small>{{ group.volume_folders|join(', ') }}</small></td></tr>{% endfor %}
+  </tbody></table></div>
+  <form method="post" action="/duplicates/collections/split" onsubmit="return confirm('Diese Sammelserie wirklich wie angezeigt aufteilen? Zuvor wird automatisch eine Datenbanksicherung erstellt.')">
+    <input type="hidden" name="source_id" value="{{ proposal.source_id }}">
+    <button type="submit">Aufteilung sicher bestätigen</button>
+  </form>
+</article>
+{% else %}<div class="empty"><h2>Keine eindeutigen Sammelserien gefunden</h2><p>Nur Ordner mit mehreren verschieden benannten „Ultimative Sammlung Volume“-Reihen werden vorgeschlagen.</p></div>{% endfor %}
+</section>
+{% endblock %}

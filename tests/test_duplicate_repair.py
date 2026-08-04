@@ -5,6 +5,8 @@ from app.database import Base
 from app.duplicate_repair import analyze_duplicate_tracks
 from app.models import Episode, Series, Track
 from app.series_variants import analyze_series_variants, canonical_series_name
+from app.series_collections import (analyze_series_collections,
+                                    collection_name_from_folder)
 
 
 def test_analysis_proposes_only_tracks_with_same_reparsed_episode_key():
@@ -62,3 +64,58 @@ def test_cd_rip_is_detected_as_series_variant():
     assert proposals[0].target_name == 'TKKG'
     assert proposals[0].source_name == 'TKKG CD Rip'
     assert proposals[0].ready
+
+
+def test_volume_collection_folders_are_proposed_as_separate_series():
+    engine = create_engine('sqlite://')
+    Base.metadata.create_all(engine)
+    db = sessionmaker(bind=engine)()
+    source = Series(name='Sherlock Holmes')
+    db.add(source)
+    db.flush()
+    paths = [
+        r'Z:\Sherlock Holmes\Sherlock Holmes - Die alten Fälle (Reloaded)_ Ultimative Sammlung Volume 1\001 - Fall 1_ Anfang.mp3',
+        r'Z:\Sherlock Holmes\Sherlock Holmes & Co - Ultimative Sammlung Volume 1\001 - Folge 1_ Anfang.mp3',
+    ]
+    for index, path in enumerate(paths, 1):
+        episode = Episode(series_id=source.id, source_key=f'collection-{index}',
+                          episode_number='001', detected_title='Anfang', confidence=90)
+        db.add(episode)
+        db.flush()
+        db.add(Track(episode_id=episode.id, original_path=path,
+                     filename=path.rsplit('\\', 1)[-1], extension='mp3'))
+    db.commit()
+    proposals = analyze_series_collections(db)
+    assert collection_name_from_folder(
+        'Sherlock Holmes & Co - Ultimative Sammlung Volume 3') == 'Sherlock Holmes & Co'
+    assert len(proposals) == 1
+    assert {group.target_name for group in proposals[0].groups} == {
+        'Sherlock Holmes - Die alten Fälle (Reloaded)', 'Sherlock Holmes & Co'}
+    assert proposals[0].movable_episodes == 2
+
+
+def test_collection_group_matching_source_name_stays_in_source_series():
+    engine = create_engine('sqlite://')
+    Base.metadata.create_all(engine)
+    db = sessionmaker(bind=engine)()
+    source = Series(name='Professor van Dusen')
+    db.add(source)
+    db.flush()
+    folders = (
+        'Professor van Dusen - Ultimative Sammlung Volume 1',
+        'Professor van Dusen - Die neuen Fälle - Ultimative Sammlung Volume 1',
+    )
+    for index, folder in enumerate(folders, 1):
+        episode = Episode(series_id=source.id, source_key=f'dusen-{index}',
+                          episode_number=f'{index:03d}', detected_title='Test', confidence=90)
+        db.add(episode)
+        db.flush()
+        path = rf'Z:\Professor van Dusen\{folder}\{index:03d} - Test.mp3'
+        db.add(Track(episode_id=episode.id, original_path=path,
+                     filename=f'{index:03d} - Test.mp3', extension='mp3'))
+    db.commit()
+    proposal = analyze_series_collections(db)[0]
+    assert proposal.movable_episodes == 1
+    assert proposal.unresolved_episodes == 1
+    assert [group.target_name for group in proposal.groups] == [
+        'Professor van Dusen - Die neuen Fälle']

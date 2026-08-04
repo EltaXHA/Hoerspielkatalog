@@ -3,7 +3,7 @@
 {% block content %}
 <h1>Mehrtrack-Folgen reparieren</h1>
 <p>Diese Vorschläge betreffen mehrere heutige Folgeeinträge, deren Dateien laut verbessertem Parser eindeutig zu derselben Folge gehören. Es wird erst nach deiner einzelnen Bestätigung zusammengeführt.</p>
-<p><a class="button secondary" href="/duplicates/variants">Serienvarianten wie TKKG / TKKG CD Rip prüfen</a></p>
+<p><a class="button secondary" href="/duplicates/variants">Serienvarianten wie TKKG / TKKG CD Rip prüfen</a> <a class="button secondary" href="/duplicates/collections">Sammelordner in Serien aufteilen</a></p>
 {% if merged %}<div class="notice">Die bestätigten Einträge wurden zusammengeführt. Tracks und Sammlungsangaben sind erhalten geblieben.</div>{% endif %}
 {% if batch_count %}<div class="notice"><strong>{{ batch_count }} Vorschläge verarbeitet.</strong> Automatische Sicherung: <code>backups/{{ backup }}</code></div>{% endif %}
 <div class="notice warning"><strong>Sicherheitsgrenze:</strong> Verschiedene MC-, CD- oder LP-Ausgaben in getrennten Ordnern werden hier noch nicht zusammengeführt.</div>

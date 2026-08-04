@@ -17,7 +17,8 @@ LEADING_TRACK = re.compile(r'^(\d{1,3})\s*[. _-]+\s*(.+)$', re.I)
 MIDDLE_TRACK = re.compile(r'^.+?\s+-\s+(\d{1,3})\s+-\s+(.+)$', re.I)
 PAREN_TRACK = re.compile(r'^\((\d{1,3})\)\s*(?:\[[^]]+\]\s*)?(.+)$', re.I)
 EXPLICIT_EPISODE_PART = re.compile(
-    r'^\d{1,4}\s*[-_. ]+\s*(?:folge|fall)\s*(\d{1,4})\s*[-_:., ]+\s*(.+?)'
+    r'^\d{1,4}\s*[-_. ]+\s*(?:(?:folge|fall)|.+?[,;]\s*(?:folge|fall))'
+    r'\s*(\d{1,4})\s*[-_:., ]+\s*(.+?)'
     r'(?:\s*[,(_ -]+\s*teil\s*(\d{1,3})\)?)?$', re.I,
 )
 SPECIAL_CONTAINER = re.compile(r'\b(?:special|sonder)(?:\s*[-_/]?\s*folgen?)?\b', re.I)

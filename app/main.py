@@ -22,6 +22,7 @@ from .reference_catalog import (compare_catalog, import_reference_catalog,
 from .settings import (get_collection_root, is_within_collection,
                        set_collection_root)
 from .series_variants import analyze_series_variants
+from .series_collections import analyze_series_collections
 
 BASE_DIR = Path(__file__).resolve().parent
 MEDIA_TYPES = (('digital', 'Digital / MP3'), ('mc', 'MC'), ('lp', 'LP'), ('cd', 'CD'))
@@ -385,6 +386,64 @@ def merge_series_variant(target_id: int = Form(...), source_id: int = Form(...),
     backup_name = backup_path.name if backup_path else 'Testdatenbank'
     return RedirectResponse(
         f'/duplicates/variants?merged=1&backup={backup_name}', status_code=303)
+
+
+@app.get('/duplicates/collections', response_class=HTMLResponse)
+def series_collections_page(request: Request, db: Session = Depends(get_db)):
+    return templates.TemplateResponse(request, 'series_collections.html', {
+        'proposals': analyze_series_collections(db),
+        'split': request.query_params.get('split'),
+        'created': request.query_params.get('created'),
+        'backup': request.query_params.get('backup'),
+    })
+
+
+@app.post('/duplicates/collections/split')
+def split_series_collection(source_id: int = Form(...), db: Session = Depends(get_db)):
+    proposal = next((item for item in analyze_series_collections(db)
+                     if item.source_id == source_id), None)
+    if proposal is None:
+        return HTMLResponse('Sammelserie nicht gefunden oder nicht mehr eindeutig.', status_code=404)
+    backup_path = create_database_backup('vor-sammelserien-aufteilung')
+    moved = 0
+    created = 0
+    for group in proposal.groups:
+        target = db.scalar(select(Series).where(
+            func.lower(Series.name) == group.target_name.casefold()))
+        if target is None:
+            source = db.get(Series, source_id)
+            target = Series(
+                name=group.target_name,
+                publisher=source.publisher if source else None,
+                year_text=source.year_text if source else None,
+            )
+            db.add(target)
+            db.flush()
+            created += 1
+        episodes = db.scalars(select(Episode).where(
+            Episode.series_id == source_id,
+            Episode.id.in_(group.episode_ids))).all()
+        for episode in episodes:
+            collision = db.scalar(select(Episode.id).where(
+                Episode.series_id == target.id,
+                Episode.source_key == episode.source_key))
+            if collision:
+                episode.source_key = f'manual:{uuid4()}'
+            episode.series_id = target.id
+            moved += 1
+    db.flush()
+    remaining = db.scalar(select(func.count()).select_from(Episode).where(
+        Episode.series_id == source_id)) or 0
+    if remaining == 0:
+        source = db.get(Series, source_id)
+        if source:
+            db.delete(source)
+    db.commit()
+    backup_name = backup_path.name if backup_path else 'Testdatenbank'
+    return RedirectResponse(
+        f'/duplicates/collections?split={moved}&created={created}&backup={backup_name}',
+        status_code=303,
+    )
 
 
 @app.get('/import', response_class=HTMLResponse)
