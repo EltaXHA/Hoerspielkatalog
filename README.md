@@ -18,6 +18,16 @@ python -m uvicorn app.main:app --reload
 
 Danach ist die Anwendung unter <http://127.0.0.1:8000> erreichbar. Beim ersten Start werden die SQLite-Tabellen automatisch angelegt.
 
+Unter Windows kann alternativ `start_windows.bat` verwendet werden. Das Skript startet immer direkt
+mit `.venv\Scripts\python.exe` und ist damit unabhängig von einer eventuell bereits aktivierten Python-Umgebung.
+
+## Import und lokale Einstellungen
+
+Die Sammlungswurzel wird auf der Importseite konfiguriert und lokal in der bestehenden SQLite-Datenbank
+gespeichert. Hochgeladene Verzeichnislisten werden zunächst nur im Arbeitsspeicher analysiert. Erst nach
+einer ausdrücklichen Bestätigung schreibt der Import neue Datensätze. Korrektur- und Lernregeln für
+Seriennamen und Folgentitel lassen sich über **Lernregeln** verwalten.
+
 ## Tests
 
 ```powershell

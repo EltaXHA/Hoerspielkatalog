@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Importvorschau – Hörspielarchiv{% endblock %}
+{% block content %}
+<a class="back" href="/import">← Zurück zum Import</a>
+<h1>Importvorschau</h1>
+<p>Diese Analyse hat die Datenbank nicht verändert. Erst „Import bestätigen“ speichert die neuen Einträge.</p>
+<section class="stats preview-stats">
+  <article><strong>{{ preview.importable_count }}</strong><span>Tracks neu</span></article>
+  <article><strong>{{ preview.skipped_count }}</strong><span>bereits vorhanden</span></article>
+  <article><strong>{{ preview.episode_count }}</strong><span>erkannte Folgen</span></article>
+  <article><strong>{{ preview.review_count }}</strong><span>zu prüfen</span></article>
+</section>
+<div class="preview-actions">
+  <form method="post" action="/import/confirm"><input type="hidden" name="token" value="{{ token }}"><button type="submit">Import bestätigen</button></form>
+  <form method="post" action="/import/cancel"><input type="hidden" name="token" value="{{ token }}"><button class="secondary" type="submit">Abbrechen</button></form>
+</div>
+<section class="panel"><h2>Erkannte Dateien</h2><p class="hint">Kodierung: {{ preview.encoding }} · Serien: {{ preview.series_count }} · Cover: {{ preview.cover_count }}{% if preview.audio_count > preview.items|length %} · Anzeige auf {{ preview.items|length }} Einträge begrenzt{% endif %}</p>
+<div class="table-scroll"><table><thead><tr><th>Status</th><th>Serie</th><th>Folge</th><th>Titel</th><th>Pfad</th></tr></thead><tbody>{% for item in preview.items %}<tr class="{% if item.status == 'review' and not item.already_imported %}warning-row{% endif %}"><td>{% if item.already_imported %}vorhanden{% elif item.status == 'review' %}prüfen{% else %}neu{% endif %}</td><td>{{ item.series_name }}</td><td>{{ item.episode_number or '–' }}</td><td>{{ item.episode_title }}</td><td><small>{{ item.path }}</small></td></tr>{% else %}<tr><td colspan="5">Keine unterstützten Audiodateien erkannt.</td></tr>{% endfor %}</tbody></table></div></section>
+{% endblock %}
