@@ -57,3 +57,161 @@ def test_part_and_cd_patterns_are_grouped():
     assert part1.episode_key == part2.episode_key
     assert part1.episode_number == '007'
     assert part1.part_label == 'Teil 1'
+
+
+def test_numbered_cd_tracks_use_episode_folder_not_track_number():
+    first = parse_audio_path(r'Z:\Die drei Fragezeichen (EUROPA)\001 - 050\002 - Der Phantomsee\CD\01.-.Die.Seemannstruhe.mp3')
+    second = parse_audio_path(r'Z:\Die drei Fragezeichen (EUROPA)\001 - 050\002 - Der Phantomsee\CD\02.-.Ein.Zettel.mp3')
+    assert first and second
+    assert first.episode_number == second.episode_number == '002'
+    assert first.episode_title == second.episode_title == 'Der Phantomsee'
+    assert first.episode_key == second.episode_key
+    assert (first.track_number, second.track_number) == (1, 2)
+
+
+def test_prefixed_track_names_use_episode_folder():
+    first = parse_audio_path(r'Z:\TKKG CD Rip\TKKG 001 - Die Jagd nach den Millionendieben\TKKG - 001 - Track 01 - Tarzan sieht die Bilderdiebe.mp3')
+    second = parse_audio_path(r'Z:\TKKG CD Rip\TKKG 001 - Die Jagd nach den Millionendieben\TKKG - 001 - Track 02 - Der Jaguar.mp3')
+    assert first and second
+    assert first.episode_number == second.episode_number == '001'
+    assert first.episode_key == second.episode_key
+    assert (first.track_number, second.track_number) == (1, 2)
+
+
+def test_explicit_episode_parts_ignore_leading_collection_track_number():
+    first = parse_audio_path(r'Z:\Sherlock Holmes\Sammlung\035 - Folge 12_ Panoptikum, Teil 1.mp3')
+    second = parse_audio_path(r'Z:\Sherlock Holmes\Sammlung\036 - Folge 12_ Panoptikum, Teil 2.mp3')
+    assert first and second
+    assert first.episode_number == second.episode_number == '012'
+    assert first.episode_key == second.episode_key
+    assert first.episode_title == second.episode_title == 'Panoptikum'
+    assert (first.part_label, second.part_label) == ('Teil 1', 'Teil 2')
+
+
+def test_sherlock_fall_parts_are_grouped_despite_collection_track_numbers():
+    first = parse_audio_path(
+        r'Z:\Sherlock Holmes\Sherlock Holmes - Die alten Fälle (Reloaded)_ Ultimative Sammlung Volume 1\001 - Fall 1_ Das Haus bei den Blutbuchen, Teil 1.mp3'
+    )
+    second = parse_audio_path(
+        r'Z:\Sherlock Holmes\Sherlock Holmes - Die alten Fälle (Reloaded)_ Ultimative Sammlung Volume 1\002 - Fall 1_ Das Haus bei den Blutbuchen, Teil 2.mp3'
+    )
+    assert first and second
+    assert first.episode_number == second.episode_number == '001'
+    assert first.episode_key == second.episode_key
+    assert first.episode_title == second.episode_title == 'Das Haus bei den Blutbuchen'
+    assert (first.track_number, second.track_number) == (1, 2)
+
+
+def test_sherlock_lettered_europa_episodes_are_not_merged_as_sides():
+    first = parse_audio_path(
+        r'Z:\Sherlock Holmes (EUROPA)\CD-Version\Sherlock Holmes 003A - Im Dienste ihrer Majestät.mp3'
+    )
+    second = parse_audio_path(
+        r'Z:\Sherlock Holmes (EUROPA)\CD-Version\Sherlock Holmes 003B - Das Familienritual.mp3'
+    )
+    assert first and second
+    assert first.episode_key != second.episode_key
+
+
+def test_prefixed_van_dusen_fall_parts_are_grouped():
+    first = parse_audio_path(
+        r'Z:\Professor van Dusen\Professor van Dusen - Die neuen Fälle_ Ultimative Sammlung Volume 1\001. Professor van Dusen - Die neuen Fälle, Fall 1_ Professor van Dusen im Spukhaus, Teil 1.mp3'
+    )
+    second = parse_audio_path(
+        r'Z:\Professor van Dusen\Professor van Dusen - Die neuen Fälle_ Ultimative Sammlung Volume 1\002. Professor van Dusen - Die neuen Fälle, Fall 1_ Professor van Dusen im Spukhaus, Teil 2.mp3'
+    )
+    next_fall = parse_audio_path(
+        r'Z:\Professor van Dusen\Professor van Dusen - Die neuen Fälle_ Ultimative Sammlung Volume 1\030. Professor van Dusen - Die neuen Fälle, Fall 2_ Stimmen aus dem Jenseits, Teil 1.mp3'
+    )
+    assert first and second and next_fall
+    assert first.episode_number == second.episode_number == '001'
+    assert first.episode_title == second.episode_title == 'Professor van Dusen im Spukhaus'
+    assert first.episode_key == second.episode_key
+    assert (first.track_number, second.track_number) == (1, 2)
+    assert next_fall.episode_number == '002'
+    assert next_fall.episode_key != first.episode_key
+
+
+def test_episode_folder_wins_over_titles_after_embedded_track_numbers():
+    first = parse_audio_path(
+        r'Z:\TKKG CD Rip\TKKG 117 - Im Schloss der schlafenden Vampire\TKKG - Im Schloss der schlafenden Vampire - 01 - Auftrag für den Brandstifter.mp3'
+    )
+    second = parse_audio_path(
+        r'Z:\TKKG CD Rip\TKKG 117 - Im Schloss der schlafenden Vampire\TKKG - Im Schloss der schlafenden Vampire - 02 - Kidnapping - ganz aus Versehen.mp3'
+    )
+    assert first and second
+    assert first.episode_number == second.episode_number == '117'
+    assert first.episode_title == second.episode_title == 'Im Schloss der schlafenden Vampire'
+    assert first.episode_key == second.episode_key
+    assert (first.track_number, second.track_number) == (1, 2)
+    assert first.track_title == 'Auftrag für den Brandstifter'
+
+
+def test_single_episode_file_inside_folder_is_not_mistaken_for_track():
+    item = parse_audio_path(
+        r'Z:\TKKG CD Rip\TKKG 117 - Im Schloss der schlafenden Vampire\TKKG - 117 - Im Schloss der schlafenden Vampire.mp3'
+    )
+    assert item
+    assert item.episode_number == '117'
+    assert item.track_number is None
+
+
+def test_special_folder_groups_numbered_files_as_one_unnumbered_episode():
+    first = parse_audio_path(
+        r'Z:\TKKG CD Rip\TKKG - Special Folgen\TKKG - Schatten aus der Unterwelt - das Live-Album\01. TKKG - Schatten aus der Unterwelt - Live (Teil 01).mp3'
+    )
+    second = parse_audio_path(
+        r'Z:\TKKG CD Rip\TKKG - Special Folgen\TKKG - Schatten aus der Unterwelt - das Live-Album\02. TKKG - Schatten aus der Unterwelt - Live (Titelmusik lang).mp3'
+    )
+    assert first and second
+    assert first.episode_number is second.episode_number is None
+    assert first.episode_title == second.episode_title == 'Schatten aus der Unterwelt - das Live-Album'
+    assert first.episode_key == second.episode_key
+    assert (first.track_number, second.track_number) == (1, 2)
+
+
+def test_parenthesized_track_numbers_use_numbered_episode_folder():
+    first = parse_audio_path(
+        r'Z:\TKKG CD Rip\TKKG 181 - Der Vertauschte Koffer\(01) [TKKG] Eine Zugfahrt mit Beule.mp3'
+    )
+    second = parse_audio_path(
+        r'Z:\TKKG CD Rip\TKKG 181 - Der Vertauschte Koffer\(02) [TKKG] Schweizer Käsefondue.mp3'
+    )
+    assert first and second
+    assert first.episode_number == second.episode_number == '181'
+    assert first.episode_title == second.episode_title == 'Der Vertauschte Koffer'
+    assert first.episode_key == second.episode_key
+    assert (first.track_number, second.track_number) == (1, 2)
+
+
+def test_repeated_episode_number_before_chapter_title_groups_by_folder():
+    first = parse_audio_path(
+        r'Z:\TKKG CD Rip\TKKG 041 - Heißes Gold im Silbersee\TKKG - Heißes Gold im Silbersee - 41 - Gestohlene Bibel.mp3'
+    )
+    second = parse_audio_path(
+        r'Z:\TKKG CD Rip\TKKG 041 - Heißes Gold im Silbersee\TKKG - Heißes Gold im Silbersee - 41 - Leere Spukbude.mp3'
+    )
+    assert first and second
+    assert first.episode_number == second.episode_number == '041'
+    assert first.episode_title == second.episode_title == 'Heißes Gold im Silbersee'
+    assert first.episode_key == second.episode_key
+    assert first.track_number is second.track_number is None
+    assert first.track_title == 'Gestohlene Bibel'
+
+
+def test_complete_file_in_numbered_folder_uses_folder_episode_number():
+    item = parse_audio_path(
+        r'Z:\TKKG CD Rip\TKKG 191 - Nord-Nordwest zum Hexenplatz\TKKG - 191 Nord-Nordwest zum Hexenplatz.mp3'
+    )
+    assert item
+    assert item.episode_number == '191'
+    assert item.episode_title == 'Nord-Nordwest zum Hexenplatz'
+
+
+def test_fake_episode_zero_inside_special_folder_remains_special():
+    item = parse_audio_path(
+        r'Z:\TKKG CD Rip\TKKG - Special Folgen\X07 - Drachenauge\TKKG - Folge 000 - Drachenauge.mp3'
+    )
+    assert item
+    assert item.episode_number is None
+    assert item.episode_title == 'X07 - Drachenauge'

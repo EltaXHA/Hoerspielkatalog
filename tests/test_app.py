@@ -4,7 +4,8 @@ from fastapi.testclient import TestClient
 
 from app.main import app
 from app.database import SessionLocal
-from app.models import AppSetting, LearningRule, Track
+from app.models import (AppSetting, Episode, LearningRule, MediaItem,
+                        ReferenceEpisode, Series, Track)
 from app.preview_store import MAX_UPLOAD_BYTES
 from sqlalchemy import func, select
 
@@ -74,3 +75,215 @@ def test_digital_medium_cannot_be_manually_edited():
             'owned': 'on', 'condition': 'Sehr gut'
         })
     assert response.status_code == 400
+
+
+def test_reference_page_and_preview_are_available():
+    raw = b"Serie;Nummer;Titel\nWeb-Test;1;Pilot\n"
+    with TestClient(app) as client:
+        page = client.get('/reference')
+        assert page.status_code == 200
+        preview = client.post('/reference/preview', files={
+            'upload': ('reference.csv', raw, 'text/csv')
+        })
+        assert preview.status_code == 200
+        assert 'Referenzvorschau' in preview.text
+
+
+def test_reference_entry_can_be_deleted_without_private_data():
+    with SessionLocal() as db:
+        reference = ReferenceEpisode(series_name='Delete-Test', episode_number='1',
+                                     official_title='Nur Referenz')
+        db.add(reference)
+        db.commit()
+        reference_id = reference.id
+        private_count = db.scalar(select(func.count()).select_from(Track)) or 0
+    with TestClient(app) as client:
+        response = client.post(f'/reference/{reference_id}/delete', follow_redirects=False)
+        assert response.status_code == 303
+    with SessionLocal() as db:
+        assert db.get(ReferenceEpisode, reference_id) is None
+        assert (db.scalar(select(func.count()).select_from(Track)) or 0) == private_count
+
+
+def test_confirmed_merge_preserves_tracks_and_physical_media():
+    with TestClient(app) as client:
+        with SessionLocal() as db:
+            series = Series(name='Merge-Safety-Test')
+            db.add(series)
+            db.flush()
+            first = Episode(series_id=series.id, source_key='merge-one', episode_number='001',
+                            detected_title='Testfolge Teil 1', confidence=80)
+            second = Episode(series_id=series.id, source_key='merge-two', episode_number='001',
+                             detected_title='Testfolge Teil 2', confidence=80, heard=True)
+            db.add_all([first, second])
+            db.flush()
+            db.add_all([
+                Track(episode_id=first.id, original_path=r'Z:\Merge\one.mp3', filename='one.mp3', extension='mp3'),
+                Track(episode_id=second.id, original_path=r'Z:\Merge\two.mp3', filename='two.mp3', extension='mp3'),
+                MediaItem(episode_id=second.id, medium='cd', owned=True, condition='Sehr gut'),
+            ])
+            db.commit()
+            series_id, first_id, second_id = series.id, first.id, second.id
+        response = client.post(f'/series/{series_id}/merge', data={
+            'episode_ids': [first_id, second_id], 'number': '001', 'title': 'Testfolge',
+            'return_to': 'duplicates',
+        }, follow_redirects=False)
+        assert response.status_code == 303
+        assert response.headers['location'] == '/duplicates?merged=1'
+    with SessionLocal() as db:
+        merged = db.get(Episode, first_id)
+        assert merged and merged.heard
+        assert db.get(Episode, second_id) is None
+        assert db.scalar(select(func.count()).select_from(Track).where(Track.episode_id == first_id)) == 2
+        media = db.scalar(select(MediaItem).where(MediaItem.episode_id == first_id,
+                                                   MediaItem.medium == 'cd'))
+        assert media and media.owned and media.condition == 'Sehr gut'
+
+
+def test_selected_duplicate_batch_merges_only_chosen_proposal():
+    with TestClient(app) as client:
+        with SessionLocal() as db:
+            series = Series(name='Batch-Merge-Test')
+            db.add(series)
+            db.flush()
+            episode_ids = []
+            for index in (1, 2):
+                episode = Episode(series_id=series.id, source_key=f'batch-{index}',
+                                  episode_number='001', detected_title=f'Track {index}', confidence=80)
+                db.add(episode)
+                db.flush()
+                episode_ids.append(episode.id)
+                path = rf'Z:\Batch-Merge-Test\001 - Pilot\{index:02d} - Abschnitt.mp3'
+                db.add(Track(episode_id=episode.id, original_path=path,
+                             filename=f'{index:02d} - Abschnitt.mp3', extension='mp3'))
+            db.commit()
+            series_id = series.id
+        token = '-'.join(map(str, sorted(episode_ids)))
+        response = client.post('/duplicates/batch', data={
+            'selected': token, 'q': 'Batch-Merge-Test',
+        }, follow_redirects=False)
+        assert response.status_code == 303
+        assert 'batch_count=1' in response.headers['location']
+    with SessionLocal() as db:
+        remaining = db.scalars(select(Episode).where(Episode.series_id == series_id)).all()
+        assert len(remaining) == 1
+        assert db.scalar(select(func.count()).select_from(Track).where(
+            Track.episode_id == remaining[0].id)) == 2
+
+
+def test_ready_series_variants_merge_into_canonical_series():
+    with TestClient(app) as client:
+        with SessionLocal() as db:
+            target_series = Series(name='Variant-Safety-Test')
+            source_series = Series(name='Variant-Safety-Test CD Rip')
+            db.add_all([target_series, source_series])
+            db.flush()
+            target_episode = Episode(series_id=target_series.id, source_key='variant-target',
+                                     episode_number='001', detected_title='Pilot', confidence=90)
+            source_episode = Episode(series_id=source_series.id, source_key='variant-source',
+                                     episode_number='001', detected_title='Pilot CD', confidence=90)
+            db.add_all([target_episode, source_episode])
+            db.flush()
+            db.add_all([
+                Track(episode_id=target_episode.id, original_path=r'Z:\Variant-Safety-Test\001 - Pilot.mp3',
+                      filename='001 - Pilot.mp3', extension='mp3'),
+                Track(episode_id=source_episode.id,
+                      original_path=r'Z:\Variant-Safety-Test CD Rip\001 - Pilot.mp3',
+                      filename='001 - Pilot.mp3', extension='mp3'),
+            ])
+            db.commit()
+            target_id, source_id = target_series.id, source_series.id
+        response = client.post('/duplicates/variants/merge', data={
+            'target_id': target_id, 'source_id': source_id,
+        }, follow_redirects=False)
+        assert response.status_code == 303
+        assert 'merged=1' in response.headers['location']
+    with SessionLocal() as db:
+        assert db.get(Series, source_id) is None
+        episodes = db.scalars(select(Episode).where(Episode.series_id == target_id)).all()
+        assert len(episodes) == 1
+        assert db.scalar(select(func.count()).select_from(Track).where(
+            Track.episode_id == episodes[0].id)) == 2
+
+
+def test_series_page_handles_mixed_numbered_and_unnumbered_tracks():
+    with TestClient(app) as client:
+        with SessionLocal() as db:
+            series = Series(name='Mixed-Track-Sort-Test')
+            db.add(series)
+            db.flush()
+            episode = Episode(series_id=series.id, source_key='mixed-sort', episode_number='001',
+                              detected_title='Gemischte Tracks', confidence=90)
+            db.add(episode)
+            db.flush()
+            db.add_all([
+                Track(episode_id=episode.id, original_path=r'Z:\Mixed\without.mp3',
+                      filename='without.mp3', extension='mp3', track_number=None),
+                Track(episode_id=episode.id, original_path=r'Z:\Mixed\01.mp3',
+                      filename='01.mp3', extension='mp3', track_number=1),
+            ])
+            db.commit()
+            series_id = series.id
+        response = client.get(f'/series/{series_id}')
+        assert response.status_code == 200
+        assert response.text.index('01.mp3') < response.text.index('without.mp3')
+        assert '<details open' not in response.text
+
+
+def test_episode_detail_offers_manual_number_and_title_correction():
+    with TestClient(app) as client:
+        with SessionLocal() as db:
+            series = Series(name='Detail-Correction-Test')
+            db.add(series)
+            db.flush()
+            episode = Episode(series_id=series.id, source_key='wrong-detail', episode_number='001',
+                              detected_title='falscher_titel', confidence=25)
+            db.add(episode)
+            db.commit()
+            episode_id = episode.id
+        page = client.get(f'/episodes/{episode_id}')
+        assert page.status_code == 200
+        assert 'Folgennummer und Titel korrigieren' in page.text
+        response = client.post(f'/episodes/{episode_id}/edit', data={
+            'number': '201', 'title': 'Vom Goldschatz besessen', 'return_to': 'episode',
+        }, follow_redirects=False)
+        assert response.status_code == 303
+        assert response.headers['location'] == f'/episodes/{episode_id}?saved=1'
+    with SessionLocal() as db:
+        corrected = db.get(Episode, episode_id)
+        assert corrected.manual_number == '201'
+        assert corrected.manual_title == 'Vom Goldschatz besessen'
+
+
+def test_confirmed_collection_split_moves_only_clear_volume_entries():
+    with TestClient(app) as client:
+        with SessionLocal() as db:
+            source = Series(name='Collection-Split-Test')
+            db.add(source)
+            db.flush()
+            targets = ('Unterserie Alpha', 'Unterserie Beta')
+            episode_ids = []
+            for index, target_name in enumerate(targets, 1):
+                episode = Episode(series_id=source.id, source_key=f'split-{index}',
+                                  episode_number=f'{index:03d}', detected_title='Test', confidence=90)
+                db.add(episode)
+                db.flush()
+                episode_ids.append(episode.id)
+                path = (rf'Z:\Collection-Split-Test\{target_name} - Ultimative Sammlung Volume 1'
+                        rf'\{index:03d} - Test.mp3')
+                db.add(Track(episode_id=episode.id, original_path=path,
+                             filename=f'{index:03d} - Test.mp3', extension='mp3'))
+            db.commit()
+            source_id = source.id
+        preview = client.get('/duplicates/collections')
+        assert preview.status_code == 200
+        assert 'Unterserie Alpha' in preview.text
+        response = client.post('/duplicates/collections/split', data={
+            'source_id': source_id,
+        }, follow_redirects=False)
+        assert response.status_code == 303
+        assert 'split=2' in response.headers['location']
+    with SessionLocal() as db:
+        assert db.get(Series, source_id) is None
+        moved = db.scalars(select(Episode).where(Episode.id.in_(episode_ids))).all()
+        assert {episode.series.name for episode in moved} == set(targets)

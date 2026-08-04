@@ -28,6 +28,20 @@ gespeichert. Hochgeladene Verzeichnislisten werden zunächst nur im Arbeitsspeic
 einer ausdrücklichen Bestätigung schreibt der Import neue Datensätze. Korrektur- und Lernregeln für
 Seriennamen und Folgentitel lassen sich über **Lernregeln** verwalten.
 
+## Referenzkatalog
+
+Unter **Referenzkatalog** können offizielle Folgenlisten als CSV zunächst sicher geprüft und danach
+importiert werden. Benötigt werden die Spalten `Serie` und `Titel`; `Nummer`, `Verlag` und `Jahr` sind
+optional. Referenzdaten bleiben von privaten Bestands- und Sammlungsinformationen getrennt. Die
+Abgleichseite zeigt fehlende Referenzfolgen und mögliche Dubletten im privaten Bestand.
+
+Unter **Dubletten** analysiert der verbesserte Parser bestehende Trackpfade erneut. Nur eindeutig zum
+selben Folgenordner oder derselben nummerierten Mehrteilfolge gehörende Einträge werden zur manuellen
+Zusammenführung angeboten. Tracks, Sammlerstatus und physische Medienangaben bleiben dabei erhalten.
+Mehrere geprüfte Vorschläge können ausgewählt und gemeinsam verarbeitet werden. Unmittelbar davor
+erzeugt die Anwendung automatisch eine konsistente Sicherung unter `backups/`; diese privaten
+SQLite-Sicherungen werden nicht versioniert.
+
 ## Tests
 
 ```powershell

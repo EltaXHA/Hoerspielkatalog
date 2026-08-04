@@ -12,6 +12,16 @@ PUBLISHERS = [
     'Tonstudio Braun', 'Zauberstern', 'Edel', 'Ravensburger', 'Goya LiT',
 ]
 TRACK_ONLY = re.compile(r'^(?:track|titel|audio|cd\s*\d+\s*track)\s*[#._ -]*(\d{1,3})$', re.I)
+TRACK_IN_NAME = re.compile(r'\btrack\s*[#._ -]*(\d{1,3})\b', re.I)
+LEADING_TRACK = re.compile(r'^(\d{1,3})\s*[. _-]+\s*(.+)$', re.I)
+MIDDLE_TRACK = re.compile(r'^.+?\s+-\s+(\d{1,3})\s+-\s+(.+)$', re.I)
+PAREN_TRACK = re.compile(r'^\((\d{1,3})\)\s*(?:\[[^]]+\]\s*)?(.+)$', re.I)
+EXPLICIT_EPISODE_PART = re.compile(
+    r'^\d{1,4}\s*[-_. ]+\s*(?:(?:folge|fall)|.+?[,;]\s*(?:folge|fall))'
+    r'\s*(\d{1,4})\s*[-_:., ]+\s*(.+?)'
+    r'(?:\s*[,(_ -]+\s*teil\s*(\d{1,3})\)?)?$', re.I,
+)
+SPECIAL_CONTAINER = re.compile(r'\b(?:special|sonder)(?:\s*[-_/]?\s*folgen?)?\b', re.I)
 
 # Folge + Teil erkennen, z. B. 01a, 01 b, Folge 01 Teil 2, 001 Seite A, 01 CD1.
 PART_PATTERNS = [
@@ -106,6 +116,43 @@ def _parent_episode(path: PureWindowsPath) -> tuple[str | None, str, int]:
     return None, path.stem, 20
 
 
+def _episode_folder(path: PureWindowsPath, root_index: int) -> tuple[PureWindowsPath, str | None, str] | None:
+    """Findet den nächsten nummerierten Folgenordner oberhalb optionaler CD-Unterordner."""
+    folders = list(path.parents)
+    series_root = PureWindowsPath(*path.parts[:root_index + 1])
+    candidates: list[PureWindowsPath] = []
+    for folder in folders:
+        if str(folder).casefold() == str(series_root).casefold():
+            break
+        candidates.append(folder)
+        number, title, confidence = _episode_and_title(folder.name)
+        if number and confidence >= 70:
+            return folder, number, title
+    for folder in candidates:
+        if SPECIAL_CONTAINER.search(folder.parent.name):
+            title = re.sub(r'^TKKG\s*[-_:]\s*', '', folder.name, flags=re.I).strip()
+            return folder, None, title or folder.name
+    return None
+
+
+def _generic_track_info(stem: str) -> tuple[int | None, str | None]:
+    embedded = TRACK_IN_NAME.search(stem)
+    if embedded:
+        number = int(embedded.group(1))
+        title = stem[embedded.end():].strip(' -_.') or None
+        return number, title
+    middle = MIDDLE_TRACK.match(stem)
+    if middle:
+        return int(middle.group(1)), middle.group(2).strip(' -_.') or None
+    parenthesized = PAREN_TRACK.match(stem)
+    if parenthesized:
+        return int(parenthesized.group(1)), parenthesized.group(2).strip(' -_.') or None
+    leading = LEADING_TRACK.match(stem)
+    if leading:
+        return int(leading.group(1)), leading.group(2).strip(' -_.') or None
+    return None, None
+
+
 def parse_audio_path(path_text: str) -> ParsedAudio | None:
     path_text = path_text.strip().strip('"')
     if not path_text:
@@ -125,8 +172,42 @@ def parse_audio_path(path_text: str) -> ParsedAudio | None:
     track_match = TRACK_ONLY.match(path.stem.strip())
     deep_enough = len(parts) > root_index + 2
     part = _part_info(path.stem)
+    explicit_part = EXPLICIT_EPISODE_PART.match(path.stem.strip())
+    episode_folder = _episode_folder(path, root_index)
+    generic_track_number, generic_track_title = _generic_track_info(path.stem)
 
-    if track_match and deep_enough:
+    if explicit_part:
+        number = explicit_part.group(1).zfill(3)
+        title = explicit_part.group(2).strip(' -_.,')
+        part_number = int(explicit_part.group(3)) if explicit_part.group(3) else None
+        source_key = f'number:{str(path.parent).casefold()}:{number}'
+        track_number = part_number
+        track_title = title
+        part_label = f'Teil {part_number}' if part_number else None
+        confidence = 96
+    elif episode_folder and (generic_track_number is not None or track_match):
+        folder, number, title = episode_folder
+        middle_match = MIDDLE_TRACK.match(path.stem)
+        repeated_episode_number = bool(
+            number is not None and generic_track_number is not None
+            and generic_track_number == int(number) and middle_match
+            and TRACK_IN_NAME.search(path.stem) is None
+        )
+        source_key = f'folder:{str(folder).casefold()}'
+        track_number = (None if repeated_episode_number else generic_track_number
+                        if generic_track_number is not None
+                        else int(track_match.group(1)))
+        track_title = generic_track_title
+        part_label = None
+        confidence = 92
+    elif episode_folder:
+        folder, number, title = episode_folder
+        source_key = f'folder:{str(folder).casefold()}'
+        track_number = None
+        track_title = None
+        part_label = None
+        confidence = 90
+    elif track_match and deep_enough:
         number, title, confidence = _parent_episode(path)
         source_key = f'folder:{str(path.parent).casefold()}'
         track_number = int(track_match.group(1))

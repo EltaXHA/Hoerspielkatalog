@@ -10,13 +10,19 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy import func, inspect, or_, select, text
 from sqlalchemy.orm import Session, selectinload
 
-from .database import Base, SessionLocal, engine
+from .database import Base, SessionLocal, create_database_backup, engine
+from .duplicate_repair import analyze_duplicate_tracks
 from .importers import (import_directory_listing, preview_directory_listing,
                         refresh_cover_paths)
-from .models import Episode, ImportRun, LearningRule, MediaItem, Series, Track
+from .models import (Episode, ImportRun, LearningRule, MediaItem,
+                     ReferenceEpisode, Series, Track)
 from .preview_store import preview_store
+from .reference_catalog import (compare_catalog, import_reference_catalog,
+                                preview_reference_catalog)
 from .settings import (get_collection_root, is_within_collection,
                        set_collection_root)
+from .series_variants import analyze_series_variants
+from .series_collections import analyze_series_collections
 
 BASE_DIR = Path(__file__).resolve().parent
 MEDIA_TYPES = (('digital', 'Digital / MP3'), ('mc', 'MC'), ('lp', 'LP'), ('cd', 'CD'))
@@ -218,7 +224,8 @@ def episode_cover(episode_id: int, db: Session = Depends(get_db)):
 
 
 @app.post('/episodes/{episode_id}/edit')
-def edit_episode(episode_id: int, number: str = Form(''), title: str = Form(''), db: Session = Depends(get_db)):
+def edit_episode(episode_id: int, number: str = Form(''), title: str = Form(''),
+                 return_to: str = Form(''), db: Session = Depends(get_db)):
     episode = db.get(Episode, episode_id)
     if not episode:
         return HTMLResponse('Folge nicht gefunden', status_code=404)
@@ -227,15 +234,15 @@ def edit_episode(episode_id: int, number: str = Form(''), title: str = Form(''),
     episode.recognition_status = 'corrected' if (episode.manual_number or episode.manual_title) else ('recognized' if episode.confidence >= 70 else 'review')
     series_id = episode.series_id
     db.commit()
+    if return_to == 'episode':
+        return RedirectResponse(f'/episodes/{episode_id}?saved=1', status_code=303)
     return RedirectResponse(f'/series/{series_id}#episode-{episode_id}', status_code=303)
 
 
-@app.post('/series/{series_id}/merge')
-def merge_episodes(series_id: int, episode_ids: list[int] = Form(...), number: str = Form(''), title: str = Form(''), db: Session = Depends(get_db)):
-    episodes = db.scalars(select(Episode).where(Episode.series_id == series_id, Episode.id.in_(episode_ids)).options(selectinload(Episode.tracks))).all()
-    if len(episodes) < 2:
-        return RedirectResponse(f'/series/{series_id}?merge_error=1', status_code=303)
-    episodes.sort(key=lambda item: item.id)
+def _merge_episode_group(db: Session, episodes: list[Episode], number: str,
+                         title: str, preferred_target_id: int | None = None) -> Episode:
+    episodes.sort(key=lambda item: (item.id != preferred_target_id, item.id)
+                  if preferred_target_id is not None else (False, item.id))
     target = episodes[0]
     target.source_key = f'manual:{uuid4()}'
     target.manual_number = number.strip() or target.display_number
@@ -244,10 +251,199 @@ def merge_episodes(series_id: int, episode_ids: list[int] = Form(...), number: s
     target.confidence = 100
     for source in episodes[1:]:
         for track in list(source.tracks):
-            track.episode_id = target.id
+            track.episode = target
+        target.cover_path = target.cover_path or source.cover_path
+        target.description = target.description or source.description
+        target.description_source = target.description_source or source.description_source
+        target.personal_notes = target.personal_notes or source.personal_notes
+        target.heard = target.heard or source.heard
+        target.favorite = target.favorite or source.favorite
+        target.wishlist = target.wishlist or source.wishlist
+        target_media = {item.medium: item for item in target.media_items}
+        for source_item in list(source.media_items):
+            existing_item = target_media.get(source_item.medium)
+            if existing_item is None:
+                source_item.episode = target
+                target_media[source_item.medium] = source_item
+                continue
+            existing_item.owned = existing_item.owned or source_item.owned
+            existing_item.condition = existing_item.condition or source_item.condition
+            existing_item.edition = existing_item.edition or source_item.edition
+            existing_item.storage_location = existing_item.storage_location or source_item.storage_location
+            if source_item.notes and source_item.notes not in (existing_item.notes or ''):
+                existing_item.notes = '\n'.join(filter(None, [existing_item.notes, source_item.notes]))
         db.delete(source)
+    return target
+
+
+@app.post('/series/{series_id}/merge')
+def merge_episodes(series_id: int, episode_ids: list[int] = Form(...), number: str = Form(''),
+                   title: str = Form(''), return_to: str = Form(''),
+                   db: Session = Depends(get_db)):
+    episodes = list(db.scalars(select(Episode).where(
+        Episode.series_id == series_id, Episode.id.in_(episode_ids)).options(
+        selectinload(Episode.tracks), selectinload(Episode.media_items))).all())
+    if len(episodes) < 2:
+        return RedirectResponse(f'/series/{series_id}?merge_error=1', status_code=303)
+    target = _merge_episode_group(db, episodes, number, title)
     db.commit()
+    if return_to == 'duplicates':
+        return RedirectResponse('/duplicates?merged=1', status_code=303)
     return RedirectResponse(f'/series/{series_id}#episode-{target.id}', status_code=303)
+
+
+@app.get('/duplicates', response_class=HTMLResponse)
+def duplicate_page(request: Request, q: str = '', db: Session = Depends(get_db)):
+    analysis = analyze_duplicate_tracks(db, series_query=q)
+    return templates.TemplateResponse(request, 'duplicates.html', {
+        'analysis': analysis, 'merged': request.query_params.get('merged'), 'q': q,
+        'batch_count': request.query_params.get('batch_count'),
+        'backup': request.query_params.get('backup'),
+    })
+
+
+@app.post('/duplicates/batch')
+def merge_duplicate_batch(selected: list[str] = Form(...), q: str = Form(''),
+                          db: Session = Depends(get_db)):
+    analysis = analyze_duplicate_tracks(db, series_query=q)
+    proposals = {'-'.join(map(str, item.episode_ids)): item for item in analysis.proposals}
+    chosen = [proposals[token] for token in dict.fromkeys(selected) if token in proposals]
+    if not chosen or len(chosen) > 200:
+        return HTMLResponse('Ungültige oder leere Stapelauswahl', status_code=400)
+    backup_path = create_database_backup('vor-dubletten-stapel')
+    merged_count = 0
+    try:
+        for proposal in chosen:
+            episodes = list(db.scalars(select(Episode).where(
+                Episode.series_id == proposal.series_id,
+                Episode.id.in_(proposal.episode_ids)).options(
+                selectinload(Episode.tracks), selectinload(Episode.media_items))).all())
+            if len(episodes) != len(proposal.episode_ids):
+                continue
+            _merge_episode_group(db, episodes, proposal.episode_number or '',
+                                 proposal.episode_title)
+            merged_count += 1
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    backup_name = backup_path.name if backup_path else 'Testdatenbank'
+    return RedirectResponse(
+        f'/duplicates?q={q}&batch_count={merged_count}&backup={backup_name}', status_code=303)
+
+
+@app.get('/duplicates/variants', response_class=HTMLResponse)
+def series_variants_page(request: Request, db: Session = Depends(get_db)):
+    return templates.TemplateResponse(request, 'series_variants.html', {
+        'proposals': analyze_series_variants(db),
+        'merged': request.query_params.get('merged'),
+        'backup': request.query_params.get('backup'),
+    })
+
+
+@app.post('/duplicates/variants/merge')
+def merge_series_variant(target_id: int = Form(...), source_id: int = Form(...),
+                         db: Session = Depends(get_db)):
+    proposal = next((item for item in analyze_series_variants(db)
+                     if item.target_id == target_id and item.source_id == source_id), None)
+    if proposal is None:
+        return HTMLResponse('Serienvariante nicht gefunden', status_code=404)
+    if not proposal.ready:
+        return HTMLResponse('Zuerst die eindeutigen Mehrtrack-Gruppen beider Serien bereinigen.',
+                            status_code=409)
+    target_series = db.get(Series, target_id)
+    source_series = db.get(Series, source_id)
+    if target_series is None or source_series is None:
+        return HTMLResponse('Serienvariante nicht gefunden', status_code=404)
+    backup_path = create_database_backup('vor-serienvarianten-merge')
+    target_episodes = list(db.scalars(select(Episode).where(
+        Episode.series_id == target_id).options(
+        selectinload(Episode.tracks), selectinload(Episode.media_items))).all())
+    source_episodes = list(db.scalars(select(Episode).where(
+        Episode.series_id == source_id).options(
+        selectinload(Episode.tracks), selectinload(Episode.media_items))).all())
+    by_number = {(item.display_number or '').lstrip('0'): item for item in target_episodes
+                 if item.display_number}
+    for source_episode in source_episodes:
+        number_key = (source_episode.display_number or '').lstrip('0')
+        target_episode = by_number.get(number_key) if number_key else None
+        if target_episode:
+            _merge_episode_group(db, [target_episode, source_episode],
+                                 target_episode.display_number or source_episode.display_number or '',
+                                 target_episode.display_title,
+                                 preferred_target_id=target_episode.id)
+        else:
+            collision = db.scalar(select(Episode.id).where(
+                Episode.series_id == target_id,
+                Episode.source_key == source_episode.source_key))
+            if collision:
+                source_episode.source_key = f'manual:{uuid4()}'
+            source_episode.series_id = target_id
+            if number_key:
+                by_number[number_key] = source_episode
+    db.delete(source_series)
+    db.commit()
+    backup_name = backup_path.name if backup_path else 'Testdatenbank'
+    return RedirectResponse(
+        f'/duplicates/variants?merged=1&backup={backup_name}', status_code=303)
+
+
+@app.get('/duplicates/collections', response_class=HTMLResponse)
+def series_collections_page(request: Request, db: Session = Depends(get_db)):
+    return templates.TemplateResponse(request, 'series_collections.html', {
+        'proposals': analyze_series_collections(db),
+        'split': request.query_params.get('split'),
+        'created': request.query_params.get('created'),
+        'backup': request.query_params.get('backup'),
+    })
+
+
+@app.post('/duplicates/collections/split')
+def split_series_collection(source_id: int = Form(...), db: Session = Depends(get_db)):
+    proposal = next((item for item in analyze_series_collections(db)
+                     if item.source_id == source_id), None)
+    if proposal is None:
+        return HTMLResponse('Sammelserie nicht gefunden oder nicht mehr eindeutig.', status_code=404)
+    backup_path = create_database_backup('vor-sammelserien-aufteilung')
+    moved = 0
+    created = 0
+    for group in proposal.groups:
+        target = db.scalar(select(Series).where(
+            func.lower(Series.name) == group.target_name.casefold()))
+        if target is None:
+            source = db.get(Series, source_id)
+            target = Series(
+                name=group.target_name,
+                publisher=source.publisher if source else None,
+                year_text=source.year_text if source else None,
+            )
+            db.add(target)
+            db.flush()
+            created += 1
+        episodes = db.scalars(select(Episode).where(
+            Episode.series_id == source_id,
+            Episode.id.in_(group.episode_ids))).all()
+        for episode in episodes:
+            collision = db.scalar(select(Episode.id).where(
+                Episode.series_id == target.id,
+                Episode.source_key == episode.source_key))
+            if collision:
+                episode.source_key = f'manual:{uuid4()}'
+            episode.series_id = target.id
+            moved += 1
+    db.flush()
+    remaining = db.scalar(select(func.count()).select_from(Episode).where(
+        Episode.series_id == source_id)) or 0
+    if remaining == 0:
+        source = db.get(Series, source_id)
+        if source:
+            db.delete(source)
+    db.commit()
+    backup_name = backup_path.name if backup_path else 'Testdatenbank'
+    return RedirectResponse(
+        f'/duplicates/collections?split={moved}&created={created}&backup={backup_name}',
+        status_code=303,
+    )
 
 
 @app.get('/import', response_class=HTMLResponse)
@@ -348,3 +544,73 @@ def delete_rule(rule_id: int, db: Session = Depends(get_db)):
     db.delete(rule)
     db.commit()
     return RedirectResponse('/rules', status_code=303)
+
+
+@app.get('/reference', response_class=HTMLResponse)
+def reference_page(request: Request, db: Session = Depends(get_db)):
+    comparison = compare_catalog(db)
+    references = db.scalars(select(ReferenceEpisode).order_by(
+        ReferenceEpisode.series_name.collate('NOCASE'),
+        ReferenceEpisode.episode_number, ReferenceEpisode.official_title)).all()
+    return templates.TemplateResponse(request, 'reference.html', {
+        'comparison': comparison,
+        'references': references,
+        'imported': request.query_params.get('imported'),
+        'skipped': request.query_params.get('skipped'),
+        'error': request.query_params.get('error'),
+    })
+
+
+@app.post('/reference/preview', response_class=HTMLResponse)
+async def reference_preview(request: Request, upload: UploadFile = File(...),
+                            db: Session = Depends(get_db)):
+    raw = await upload.read()
+    try:
+        token = preview_store.put(raw, upload.filename)
+        preview = preview_reference_catalog(db, raw)
+    except ValueError as error:
+        return templates.TemplateResponse(request, 'reference.html', {
+            'comparison': compare_catalog(db), 'error': str(error),
+            'imported': None, 'skipped': None,
+        }, status_code=400)
+    return templates.TemplateResponse(request, 'reference_preview.html', {
+        'preview': preview, 'token': token,
+    })
+
+
+@app.post('/reference/confirm')
+def reference_confirm(token: str = Form(...), db: Session = Depends(get_db)):
+    pending = preview_store.pop(token)
+    if pending is None:
+        return RedirectResponse('/reference?error=Vorschau+abgelaufen.', status_code=303)
+    result = import_reference_catalog(db, pending.raw)
+    return RedirectResponse(f'/reference?imported={result.imported}&skipped={result.skipped}',
+                            status_code=303)
+
+
+@app.post('/reference/cancel')
+def reference_cancel(token: str = Form(...)):
+    preview_store.discard(token)
+    return RedirectResponse('/reference', status_code=303)
+
+
+@app.post('/reference/{reference_id}/delete')
+def delete_reference(reference_id: int, db: Session = Depends(get_db)):
+    reference = db.get(ReferenceEpisode, reference_id)
+    if reference is None:
+        return HTMLResponse('Referenzeintrag nicht gefunden', status_code=404)
+    db.delete(reference)
+    db.commit()
+    return RedirectResponse('/reference?deleted=1', status_code=303)
+
+
+@app.post('/reference/series-delete')
+def delete_reference_series(series_name: str = Form(...), db: Session = Depends(get_db)):
+    references = db.scalars(select(ReferenceEpisode).where(
+        ReferenceEpisode.series_name == series_name)).all()
+    if not references:
+        return HTMLResponse('Referenzserie nicht gefunden', status_code=404)
+    for reference in references:
+        db.delete(reference)
+    db.commit()
+    return RedirectResponse(f'/reference?deleted={len(references)}', status_code=303)
