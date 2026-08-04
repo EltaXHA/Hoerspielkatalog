@@ -11,12 +11,17 @@ from sqlalchemy import func, inspect, or_, select, text
 from sqlalchemy.orm import Session, selectinload
 
 from .database import Base, SessionLocal, engine
-from .importers import import_directory_listing, refresh_cover_paths
-from .models import Episode, ImportRun, MediaItem, Series, Track
+from .importers import (import_directory_listing, preview_directory_listing,
+                        refresh_cover_paths)
+from .models import Episode, ImportRun, LearningRule, MediaItem, Series, Track
+from .preview_store import preview_store
+from .settings import (get_collection_root, is_within_collection,
+                       set_collection_root)
 
 BASE_DIR = Path(__file__).resolve().parent
-COLLECTION_ROOT = PureWindowsPath('Z:\\')
 MEDIA_TYPES = (('digital', 'Digital / MP3'), ('mc', 'MC'), ('lp', 'LP'), ('cd', 'CD'))
+PHYSICAL_MEDIA_TYPES = tuple(item for item in MEDIA_TYPES if item[0] != 'digital')
+RULE_TYPES = (('series_name', 'Serienname'), ('episode_title', 'Folgentitel'))
 
 app = FastAPI(title='Hörspielarchiv', version='0.5.0')
 app.mount('/static', StaticFiles(directory=BASE_DIR / 'static'), name='static')
@@ -54,11 +59,11 @@ def get_db():
         db.close()
 
 
-def _safe_local_cover(path_text: str | None) -> Path | None:
+def _safe_local_cover(path_text: str | None, collection_root: str) -> Path | None:
     if not path_text:
         return None
     candidate_windows = PureWindowsPath(path_text)
-    if candidate_windows.drive.casefold() != COLLECTION_ROOT.drive.casefold():
+    if not is_within_collection(path_text, collection_root):
         return None
     if candidate_windows.suffix.casefold() not in {'.jpg', '.jpeg', '.png', '.webp'}:
         return None
@@ -77,10 +82,14 @@ def _ensure_media_items(db: Session, episode: Episode) -> dict[str, MediaItem]:
                 episode_id=episode.id,
                 medium=medium,
                 owned=(medium == 'digital' and bool(episode.tracks)),
-                storage_location=(str(COLLECTION_ROOT) if medium == 'digital' and episode.tracks else None),
+                storage_location=(get_collection_root(db) if medium == 'digital' and episode.tracks else None),
             )
             db.add(item)
             existing[medium] = item
+    digital = existing['digital']
+    digital.owned = bool(episode.tracks)
+    if digital.owned and not digital.storage_location:
+        digital.storage_location = get_collection_root(db)
     db.flush()
     return existing
 
@@ -99,7 +108,7 @@ def dashboard(request: Request, q: str = '', db: Session = Depends(get_db)):
         matches = select(Episode.series_id).where(or_(Episode.detected_title.ilike(term), Episode.manual_title.ilike(term)))
         query = query.where(or_(Series.name.ilike(term), Series.id.in_(matches)))
     rows = db.execute(query.order_by(Series.name.collate('NOCASE'))).all()
-    return templates.TemplateResponse(request, 'dashboard.html', {'stats': stats, 'rows': rows, 'q': q, 'collection_root': str(COLLECTION_ROOT)})
+    return templates.TemplateResponse(request, 'dashboard.html', {'stats': stats, 'rows': rows, 'q': q, 'collection_root': get_collection_root(db)})
 
 
 @app.get('/series/{series_id}', response_class=HTMLResponse)
@@ -124,6 +133,7 @@ def episode_detail(episode_id: int, request: Request, db: Session = Depends(get_
     return templates.TemplateResponse(request, 'episode.html', {
         'episode': episode,
         'media_types': MEDIA_TYPES,
+        'physical_media_types': PHYSICAL_MEDIA_TYPES,
         'media': media,
         'saved': request.query_params.get('saved'),
     })
@@ -168,7 +178,7 @@ def save_medium(
     notes: str = Form(''),
     db: Session = Depends(get_db),
 ):
-    valid = {key for key, _ in MEDIA_TYPES}
+    valid = {key for key, _ in PHYSICAL_MEDIA_TYPES}
     if medium not in valid:
         return HTMLResponse('Unbekanntes Medium', status_code=400)
     episode = db.scalar(select(Episode).where(Episode.id == episode_id).options(selectinload(Episode.tracks), selectinload(Episode.media_items)))
@@ -193,16 +203,17 @@ def review_page(request: Request, db: Session = Depends(get_db)):
 @app.get('/series/{series_id}/cover')
 def series_cover(series_id: int, db: Session = Depends(get_db)):
     series = db.get(Series, series_id)
-    cover = _safe_local_cover(series.cover_path if series else None)
+    cover = _safe_local_cover(series.cover_path if series else None, get_collection_root(db))
     return FileResponse(cover) if cover else RedirectResponse('/static/cover-placeholder.svg', status_code=307)
 
 
 @app.get('/episodes/{episode_id}/cover')
 def episode_cover(episode_id: int, db: Session = Depends(get_db)):
     episode = db.get(Episode, episode_id)
-    cover = _safe_local_cover(episode.cover_path if episode else None)
+    collection_root = get_collection_root(db)
+    cover = _safe_local_cover(episode.cover_path if episode else None, collection_root)
     if not cover and episode:
-        cover = _safe_local_cover(episode.series.cover_path)
+        cover = _safe_local_cover(episode.series.cover_path, collection_root)
     return FileResponse(cover) if cover else RedirectResponse('/static/cover-placeholder.svg', status_code=307)
 
 
@@ -242,16 +253,98 @@ def merge_episodes(series_id: int, episode_ids: list[int] = Form(...), number: s
 @app.get('/import', response_class=HTMLResponse)
 def import_form(request: Request, db: Session = Depends(get_db)):
     runs = db.scalars(select(ImportRun).order_by(ImportRun.created_at.desc()).limit(10)).all()
-    return templates.TemplateResponse(request, 'import.html', {'collection_root': str(COLLECTION_ROOT), 'runs': runs})
+    return templates.TemplateResponse(request, 'import.html', {
+        'collection_root': get_collection_root(db), 'runs': runs,
+        'error': request.query_params.get('error'),
+    })
 
 
 @app.post('/import')
-async def import_file(upload: UploadFile = File(...), db: Session = Depends(get_db)):
-    result = import_directory_listing(db, await upload.read(), upload.filename)
+async def import_file(request: Request, upload: UploadFile = File(...), db: Session = Depends(get_db)):
+    raw = await upload.read()
+    try:
+        token = preview_store.put(raw, upload.filename)
+    except ValueError as error:
+        runs = db.scalars(select(ImportRun).order_by(ImportRun.created_at.desc()).limit(10)).all()
+        return templates.TemplateResponse(request, 'import.html', {
+            'collection_root': get_collection_root(db), 'runs': runs, 'error': str(error),
+        }, status_code=400)
+    preview = preview_directory_listing(db, raw)
+    return templates.TemplateResponse(request, 'import_preview.html', {'preview': preview, 'token': token})
+
+
+@app.post('/import/confirm')
+def confirm_import(token: str = Form(...), db: Session = Depends(get_db)):
+    pending = preview_store.pop(token)
+    if pending is None:
+        return RedirectResponse('/import?error=Vorschau+abgelaufen.+Bitte+Datei+erneut+auswaehlen.', status_code=303)
+    result = import_directory_listing(db, pending.raw, pending.filename)
     return RedirectResponse(f'/?imported={result.imported}&skipped={result.skipped}&episodes={result.episode_count}&covers={result.cover_count}&encoding={result.encoding}', status_code=303)
+
+
+@app.post('/import/cancel')
+def cancel_import(token: str = Form(...)):
+    preview_store.discard(token)
+    return RedirectResponse('/import', status_code=303)
 
 
 @app.post('/covers/refresh')
 def refresh_covers(db: Session = Depends(get_db)):
-    result = refresh_cover_paths(db, str(COLLECTION_ROOT))
+    result = refresh_cover_paths(db, get_collection_root(db))
     return RedirectResponse(f'/?covers_refreshed={result}', status_code=303)
+
+
+@app.post('/settings/collection-root')
+def save_collection_root(collection_root: str = Form(...), db: Session = Depends(get_db)):
+    try:
+        set_collection_root(db, collection_root)
+    except ValueError:
+        return RedirectResponse('/import?error=Bitte+einen+absoluten+Windows-Pfad+angeben.', status_code=303)
+    return RedirectResponse('/import?root_saved=1', status_code=303)
+
+
+@app.get('/rules', response_class=HTMLResponse)
+def rules_page(request: Request, db: Session = Depends(get_db)):
+    rules = db.scalars(select(LearningRule).order_by(LearningRule.rule_type,
+                                                      LearningRule.pattern.collate('NOCASE'))).all()
+    return templates.TemplateResponse(request, 'rules.html', {
+        'rules': rules, 'rule_types': RULE_TYPES, 'rule_type_labels': dict(RULE_TYPES),
+        'saved': request.query_params.get('saved'),
+    })
+
+
+@app.post('/rules')
+def create_rule(rule_type: str = Form(...), pattern: str = Form(...),
+                replacement: str = Form(...), db: Session = Depends(get_db)):
+    if rule_type not in {key for key, _ in RULE_TYPES} or not pattern.strip() or not replacement.strip():
+        return HTMLResponse('Ungültige Lernregel', status_code=400)
+    existing = db.scalar(select(LearningRule).where(
+        LearningRule.rule_type == rule_type, LearningRule.pattern == pattern.strip()))
+    if existing:
+        existing.replacement = replacement.strip()
+        existing.enabled = True
+    else:
+        db.add(LearningRule(rule_type=rule_type, pattern=pattern.strip(),
+                            replacement=replacement.strip()))
+    db.commit()
+    return RedirectResponse('/rules?saved=1', status_code=303)
+
+
+@app.post('/rules/{rule_id}/toggle')
+def toggle_rule(rule_id: int, db: Session = Depends(get_db)):
+    rule = db.get(LearningRule, rule_id)
+    if not rule:
+        return HTMLResponse('Lernregel nicht gefunden', status_code=404)
+    rule.enabled = not rule.enabled
+    db.commit()
+    return RedirectResponse('/rules', status_code=303)
+
+
+@app.post('/rules/{rule_id}/delete')
+def delete_rule(rule_id: int, db: Session = Depends(get_db)):
+    rule = db.get(LearningRule, rule_id)
+    if not rule:
+        return HTMLResponse('Lernregel nicht gefunden', status_code=404)
+    db.delete(rule)
+    db.commit()
+    return RedirectResponse('/rules', status_code=303)

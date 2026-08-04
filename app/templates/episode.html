@@ -18,11 +18,15 @@
 <section class="detail-grid">
   <div class="panel">
     <h2>Medien in meiner Sammlung</h2>
-    <p class="hint">Digital wird beim Import automatisch erkannt. MC, LP und CD kannst du hier ergänzen.</p>
+    <p class="hint">Digitale Dateien werden beim Import automatisch erkannt. Nur zusätzliche physische Ausgaben werden manuell gepflegt.</p>
+    <div class="digital-status">
+      <div><strong>Digital / MP3</strong><small>{{ episode.tracks|length }} zugeordnete Datei(en)</small></div>
+      <strong class="owned-state {{ 'yes' if media['digital'].owned else 'no' }}">{{ 'im Archiv' if media['digital'].owned else 'nicht vorhanden' }}</strong>
+    </div>
     <div class="media-tabs">
-      {% for key, label in media_types %}
+      {% for key, label in physical_media_types %}
       {% set item = media[key] %}
-      <details class="media-tab" id="{{ key }}" {% if key == 'digital' %}open{% endif %}>
+      <details class="media-tab" id="{{ key }}">
         <summary><span>{{ label }}</span><strong class="owned-state {{ 'yes' if item.owned else 'no' }}">{{ 'vorhanden' if item.owned else 'nicht vorhanden' }}</strong></summary>
         <form method="post" action="/episodes/{{ episode.id }}/media/{{ key }}" class="media-form">
           <label class="check"><input type="checkbox" name="owned" {% if item.owned %}checked{% endif %}> Dieses Medium besitze ich</label>

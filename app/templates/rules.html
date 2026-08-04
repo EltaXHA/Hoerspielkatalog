@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Lernregeln – Hörspielarchiv{% endblock %}
+{% block content %}
+<h1>Korrektur- und Lernregeln</h1>
+<p>Exakte Schreibweisen werden bei allen künftigen Vorschauen und Importen automatisch ersetzt. Bestehende Sammlungsdaten bleiben unverändert.</p>
+{% if saved %}<div class="notice">Lernregel gespeichert.</div>{% endif %}
+<section class="panel narrow-left"><h2>Neue Regel</h2><form method="post" action="/rules">
+  <label>Feld<select name="rule_type">{% for value, label in rule_types %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select></label>
+  <label>Bisherige Schreibweise<input name="pattern" required></label>
+  <label>Korrigierte Schreibweise<input name="replacement" required></label>
+  <button type="submit">Regel speichern</button>
+</form></section>
+<section class="panel history"><h2>Gespeicherte Regeln</h2><table><thead><tr><th>Feld</th><th>Ersetzen</th><th>Durch</th><th>Status</th><th>Aktionen</th></tr></thead><tbody>{% for rule in rules %}<tr><td>{{ rule_type_labels.get(rule.rule_type, rule.rule_type) }}</td><td>{{ rule.pattern }}</td><td>{{ rule.replacement }}</td><td>{{ 'aktiv' if rule.enabled else 'pausiert' }}</td><td><div class="row-actions"><form method="post" action="/rules/{{ rule.id }}/toggle"><button class="secondary" type="submit">{{ 'Pausieren' if rule.enabled else 'Aktivieren' }}</button></form><form method="post" action="/rules/{{ rule.id }}/delete"><button class="danger" type="submit">Löschen</button></form></div></td></tr>{% else %}<tr><td colspan="5">Noch keine Lernregeln vorhanden.</td></tr>{% endfor %}</tbody></table></section>
+{% endblock %}

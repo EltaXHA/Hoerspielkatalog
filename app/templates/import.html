@@ -1,5 +1,29 @@
 {% extends "base.html" %}
+{% block title %}Import – Hörspielarchiv{% endblock %}
 {% block content %}
-<section class="panel narrow"><h1>Sammlung importieren</h1><p>Unterstützt <code>dir /s /b</code>-Listen in UTF-8 und CP850. Der feste Stamm ist <code>{{ collection_root }}</code>.</p><form method="post" enctype="multipart/form-data"><label>Textdatei auswählen<input type="file" name="upload" accept=".txt" required></label><button class="button" type="submit">Import starten</button></form><p class="hint">Coverpfade werden aus der Liste erkannt. Die Bilder werden beim Anzeigen direkt von Z:\ geladen und nicht kopiert.</p></section>
-{% if runs %}<section class="panel"><h2>Letzte Importe</h2><table><thead><tr><th>Zeit</th><th>Datei</th><th>Kodierung</th><th>Tracks neu</th><th>Folgen neu</th><th>Übersprungen</th></tr></thead><tbody>{% for run in runs %}<tr><td>{{ run.created_at.strftime('%d.%m.%Y %H:%M') }}</td><td>{{ run.filename or '–' }}</td><td>{{ run.encoding }}</td><td>{{ run.imported_tracks }}</td><td>{{ run.created_episodes }}</td><td>{{ run.skipped_tracks }}</td></tr>{% endfor %}</tbody></table></section>{% endif %}
+<h1>Sammlung importieren</h1>
+{% if error %}<div class="notice warning">{{ error }}</div>{% endif %}
+{% if request.query_params.get('root_saved') %}<div class="notice">Sammlungswurzel gespeichert.</div>{% endif %}
+<section class="settings-grid">
+  <article class="panel">
+    <h2>1. Sammlungswurzel</h2>
+    <p>Cover und neue digitale Besitzorte werden nur innerhalb dieses Ordners verwendet.</p>
+    <form method="post" action="/settings/collection-root">
+      <label>Absoluter Windows-Pfad
+        <input type="text" name="collection_root" value="{{ collection_root }}" placeholder="Z:\Hörspiele" required>
+      </label>
+      <button type="submit">Speichern</button>
+    </form>
+  </article>
+  <article class="panel">
+    <h2>2. Verzeichnisliste prüfen</h2>
+    <p>Unterstützt <code>dir /s /b</code>-Listen in UTF-8 und CP850. Vor der Bestätigung wird nichts gespeichert.</p>
+    <form method="post" enctype="multipart/form-data">
+      <label>Textdatei auswählen<input type="file" name="upload" accept=".txt,text/plain" required></label>
+      <button class="button" type="submit">Sichere Vorschau anzeigen</button>
+    </form>
+    <p class="hint">Listen bis 100 MB bleiben nur kurzzeitig im Arbeitsspeicher und werden nicht als Datei abgelegt.</p>
+  </article>
+</section>
+{% if runs %}<section class="panel history"><h2>Letzte Importe</h2><table><thead><tr><th>Zeit</th><th>Datei</th><th>Kodierung</th><th>Tracks neu</th><th>Folgen neu</th><th>Übersprungen</th></tr></thead><tbody>{% for run in runs %}<tr><td>{{ run.created_at.strftime('%d.%m.%Y %H:%M') }}</td><td>{{ run.filename or '–' }}</td><td>{{ run.encoding }}</td><td>{{ run.imported_tracks }}</td><td>{{ run.created_episodes }}</td><td>{{ run.skipped_tracks }}</td></tr>{% endfor %}</tbody></table></section>{% endif %}
 {% endblock %}

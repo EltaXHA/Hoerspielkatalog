@@ -28,6 +28,10 @@ Die lokale FastAPI-Anwendung rendert HTML mit Jinja2. Routen verwenden kurzlebig
 
 Ein zweiter Import derselben Liste ist idempotent: bereits bekannte Pfade werden übersprungen. Die Transaktion wird erst nach vollständiger Verarbeitung bestätigt.
 
+Vor jedem Import erzeugt die Anwendung eine schreibgeschützte Vorschau. Die hochgeladene Liste liegt
+maximal 30 Minuten in einem prozesslokalen Arbeitsspeicher und wird nach Bestätigung oder Abbruch entfernt.
+Die konfigurierbare Sammlungswurzel begrenzt den Zugriff auf lokale Coverdateien.
+
 ## Grenzen von Milestone 1
 
 Lernregeln besitzen bereits ein persistentes Modell und eine deterministische Anwendung. Ihre Pflege über die Oberfläche und komplexe Musterregeln folgen erst nach einem überprüfbaren Korrektur-Workflow. Referenzdaten bleiben bewusst getrennt von privaten Besitzinformationen.
