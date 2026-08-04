@@ -11,6 +11,7 @@ from sqlalchemy import func, inspect, or_, select, text
 from sqlalchemy.orm import Session, selectinload
 
 from .database import Base, SessionLocal, engine
+from .duplicate_repair import analyze_duplicate_tracks
 from .importers import (import_directory_listing, preview_directory_listing,
                         refresh_cover_paths)
 from .models import (Episode, ImportRun, LearningRule, MediaItem,
@@ -234,8 +235,11 @@ def edit_episode(episode_id: int, number: str = Form(''), title: str = Form(''),
 
 
 @app.post('/series/{series_id}/merge')
-def merge_episodes(series_id: int, episode_ids: list[int] = Form(...), number: str = Form(''), title: str = Form(''), db: Session = Depends(get_db)):
-    episodes = db.scalars(select(Episode).where(Episode.series_id == series_id, Episode.id.in_(episode_ids)).options(selectinload(Episode.tracks))).all()
+def merge_episodes(series_id: int, episode_ids: list[int] = Form(...), number: str = Form(''),
+                   title: str = Form(''), return_to: str = Form(''),
+                   db: Session = Depends(get_db)):
+    episodes = db.scalars(select(Episode).where(Episode.series_id == series_id, Episode.id.in_(episode_ids)).options(
+        selectinload(Episode.tracks), selectinload(Episode.media_items))).all()
     if len(episodes) < 2:
         return RedirectResponse(f'/series/{series_id}?merge_error=1', status_code=303)
     episodes.sort(key=lambda item: item.id)
@@ -247,10 +251,40 @@ def merge_episodes(series_id: int, episode_ids: list[int] = Form(...), number: s
     target.confidence = 100
     for source in episodes[1:]:
         for track in list(source.tracks):
-            track.episode_id = target.id
+            track.episode = target
+        target.cover_path = target.cover_path or source.cover_path
+        target.description = target.description or source.description
+        target.description_source = target.description_source or source.description_source
+        target.personal_notes = target.personal_notes or source.personal_notes
+        target.heard = target.heard or source.heard
+        target.favorite = target.favorite or source.favorite
+        target.wishlist = target.wishlist or source.wishlist
+        target_media = {item.medium: item for item in target.media_items}
+        for source_item in list(source.media_items):
+            existing_item = target_media.get(source_item.medium)
+            if existing_item is None:
+                source_item.episode = target
+                target_media[source_item.medium] = source_item
+                continue
+            existing_item.owned = existing_item.owned or source_item.owned
+            existing_item.condition = existing_item.condition or source_item.condition
+            existing_item.edition = existing_item.edition or source_item.edition
+            existing_item.storage_location = existing_item.storage_location or source_item.storage_location
+            if source_item.notes and source_item.notes not in (existing_item.notes or ''):
+                existing_item.notes = '\n'.join(filter(None, [existing_item.notes, source_item.notes]))
         db.delete(source)
     db.commit()
+    if return_to == 'duplicates':
+        return RedirectResponse('/duplicates?merged=1', status_code=303)
     return RedirectResponse(f'/series/{series_id}#episode-{target.id}', status_code=303)
+
+
+@app.get('/duplicates', response_class=HTMLResponse)
+def duplicate_page(request: Request, q: str = '', db: Session = Depends(get_db)):
+    analysis = analyze_duplicate_tracks(db, series_query=q)
+    return templates.TemplateResponse(request, 'duplicates.html', {
+        'analysis': analysis, 'merged': request.query_params.get('merged'), 'q': q,
+    })
 
 
 @app.get('/import', response_class=HTMLResponse)

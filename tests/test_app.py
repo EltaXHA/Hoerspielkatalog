@@ -4,7 +4,8 @@ from fastapi.testclient import TestClient
 
 from app.main import app
 from app.database import SessionLocal
-from app.models import AppSetting, LearningRule, ReferenceEpisode, Track
+from app.models import (AppSetting, Episode, LearningRule, MediaItem,
+                        ReferenceEpisode, Series, Track)
 from app.preview_store import MAX_UPLOAD_BYTES
 from sqlalchemy import func, select
 
@@ -102,3 +103,38 @@ def test_reference_entry_can_be_deleted_without_private_data():
     with SessionLocal() as db:
         assert db.get(ReferenceEpisode, reference_id) is None
         assert (db.scalar(select(func.count()).select_from(Track)) or 0) == private_count
+
+
+def test_confirmed_merge_preserves_tracks_and_physical_media():
+    with TestClient(app) as client:
+        with SessionLocal() as db:
+            series = Series(name='Merge-Safety-Test')
+            db.add(series)
+            db.flush()
+            first = Episode(series_id=series.id, source_key='merge-one', episode_number='001',
+                            detected_title='Testfolge Teil 1', confidence=80)
+            second = Episode(series_id=series.id, source_key='merge-two', episode_number='001',
+                             detected_title='Testfolge Teil 2', confidence=80, heard=True)
+            db.add_all([first, second])
+            db.flush()
+            db.add_all([
+                Track(episode_id=first.id, original_path=r'Z:\Merge\one.mp3', filename='one.mp3', extension='mp3'),
+                Track(episode_id=second.id, original_path=r'Z:\Merge\two.mp3', filename='two.mp3', extension='mp3'),
+                MediaItem(episode_id=second.id, medium='cd', owned=True, condition='Sehr gut'),
+            ])
+            db.commit()
+            series_id, first_id, second_id = series.id, first.id, second.id
+        response = client.post(f'/series/{series_id}/merge', data={
+            'episode_ids': [first_id, second_id], 'number': '001', 'title': 'Testfolge',
+            'return_to': 'duplicates',
+        }, follow_redirects=False)
+        assert response.status_code == 303
+        assert response.headers['location'] == '/duplicates?merged=1'
+    with SessionLocal() as db:
+        merged = db.get(Episode, first_id)
+        assert merged and merged.heard
+        assert db.get(Episode, second_id) is None
+        assert db.scalar(select(func.count()).select_from(Track).where(Track.episode_id == first_id)) == 2
+        media = db.scalar(select(MediaItem).where(MediaItem.episode_id == first_id,
+                                                   MediaItem.medium == 'cd'))
+        assert media and media.owned and media.condition == 'Sehr gut'

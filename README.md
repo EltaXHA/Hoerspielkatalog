@@ -35,6 +35,10 @@ importiert werden. Benötigt werden die Spalten `Serie` und `Titel`; `Nummer`, `
 optional. Referenzdaten bleiben von privaten Bestands- und Sammlungsinformationen getrennt. Die
 Abgleichseite zeigt fehlende Referenzfolgen und mögliche Dubletten im privaten Bestand.
 
+Unter **Dubletten** analysiert der verbesserte Parser bestehende Trackpfade erneut. Nur eindeutig zum
+selben Folgenordner oder derselben nummerierten Mehrteilfolge gehörende Einträge werden zur manuellen
+Zusammenführung angeboten. Tracks, Sammlerstatus und physische Medienangaben bleiben dabei erhalten.
+
 ## Tests
 
 ```powershell
