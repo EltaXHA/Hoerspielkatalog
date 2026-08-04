@@ -1,4 +1,6 @@
 import os
+import sqlite3
+from datetime import datetime
 from pathlib import Path
 
 from sqlalchemy import create_engine
@@ -18,3 +20,21 @@ SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
 
 class Base(DeclarativeBase):
     pass
+
+
+def create_database_backup(label: str = "backup") -> Path | None:
+    """Erzeugt vor riskanteren Stapeländerungen ein konsistentes SQLite-Backup."""
+    if not DATABASE_URL.startswith("sqlite:///") or not DATABASE_PATH.is_file():
+        return None
+    backup_dir = BASE_DIR / "backups"
+    backup_dir.mkdir(exist_ok=True)
+    timestamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    backup_path = backup_dir / f"hoerspielkatalog-{label}-{timestamp}.db"
+    source = sqlite3.connect(DATABASE_PATH)
+    destination = sqlite3.connect(backup_path)
+    try:
+        source.backup(destination)
+    finally:
+        destination.close()
+        source.close()
+    return backup_path

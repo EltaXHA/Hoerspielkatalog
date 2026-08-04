@@ -12,6 +12,15 @@
     <div class="badges">
       {% for key, label in media_types %}{% if media[key].owned %}<span class="medium-badge">{{ label }}</span>{% endif %}{% endfor %}
     </div>
+    <details class="quick-edit">
+      <summary>Folgennummer und Titel korrigieren</summary>
+      <form method="post" action="/episodes/{{ episode.id }}/edit">
+        <input type="hidden" name="return_to" value="episode">
+        <label>Folgennummer<input name="number" value="{{ episode.display_number or '' }}" placeholder="z. B. 201"></label>
+        <label>Folgentitel<input name="title" value="{{ episode.display_title }}" placeholder="z. B. Vom Goldschatz besessen"></label>
+        <button type="submit">Korrektur speichern</button>
+      </form>
+    </details>
   </div>
 </section>
 
@@ -57,6 +66,6 @@
 
 <section class="panel track-panel">
   <h2>Digitale Dateien</h2>
-  <ol class="tracks">{% for track in episode.tracks|sort(attribute='track_number') %}<li><div><strong>{{ track.part_label or ('Track ' ~ track.track_number if track.track_number else 'Audiodatei') }}</strong>{% if track.track_title %}<span> – {{ track.track_title }}</span>{% endif %}</div><code>{{ track.filename }}</code><small>{{ track.original_path }}</small></li>{% else %}<li>Keine digitalen Dateien zugeordnet.</li>{% endfor %}</ol>
+  <ol class="tracks">{% for track in episode.tracks|sort(attribute='sort_key') %}<li><div><strong>{{ track.part_label or ('Track ' ~ track.track_number if track.track_number else 'Audiodatei') }}</strong>{% if track.track_title %}<span> – {{ track.track_title }}</span>{% endif %}</div><code>{{ track.filename }}</code><small>{{ track.original_path }}</small></li>{% else %}<li>Keine digitalen Dateien zugeordnet.</li>{% endfor %}</ol>
 </section>
 {% endblock %}

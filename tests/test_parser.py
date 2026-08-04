@@ -86,3 +86,88 @@ def test_explicit_episode_parts_ignore_leading_collection_track_number():
     assert first.episode_key == second.episode_key
     assert first.episode_title == second.episode_title == 'Panoptikum'
     assert (first.part_label, second.part_label) == ('Teil 1', 'Teil 2')
+
+
+def test_episode_folder_wins_over_titles_after_embedded_track_numbers():
+    first = parse_audio_path(
+        r'Z:\TKKG CD Rip\TKKG 117 - Im Schloss der schlafenden Vampire\TKKG - Im Schloss der schlafenden Vampire - 01 - Auftrag für den Brandstifter.mp3'
+    )
+    second = parse_audio_path(
+        r'Z:\TKKG CD Rip\TKKG 117 - Im Schloss der schlafenden Vampire\TKKG - Im Schloss der schlafenden Vampire - 02 - Kidnapping - ganz aus Versehen.mp3'
+    )
+    assert first and second
+    assert first.episode_number == second.episode_number == '117'
+    assert first.episode_title == second.episode_title == 'Im Schloss der schlafenden Vampire'
+    assert first.episode_key == second.episode_key
+    assert (first.track_number, second.track_number) == (1, 2)
+    assert first.track_title == 'Auftrag für den Brandstifter'
+
+
+def test_single_episode_file_inside_folder_is_not_mistaken_for_track():
+    item = parse_audio_path(
+        r'Z:\TKKG CD Rip\TKKG 117 - Im Schloss der schlafenden Vampire\TKKG - 117 - Im Schloss der schlafenden Vampire.mp3'
+    )
+    assert item
+    assert item.episode_number == '117'
+    assert item.track_number is None
+
+
+def test_special_folder_groups_numbered_files_as_one_unnumbered_episode():
+    first = parse_audio_path(
+        r'Z:\TKKG CD Rip\TKKG - Special Folgen\TKKG - Schatten aus der Unterwelt - das Live-Album\01. TKKG - Schatten aus der Unterwelt - Live (Teil 01).mp3'
+    )
+    second = parse_audio_path(
+        r'Z:\TKKG CD Rip\TKKG - Special Folgen\TKKG - Schatten aus der Unterwelt - das Live-Album\02. TKKG - Schatten aus der Unterwelt - Live (Titelmusik lang).mp3'
+    )
+    assert first and second
+    assert first.episode_number is second.episode_number is None
+    assert first.episode_title == second.episode_title == 'Schatten aus der Unterwelt - das Live-Album'
+    assert first.episode_key == second.episode_key
+    assert (first.track_number, second.track_number) == (1, 2)
+
+
+def test_parenthesized_track_numbers_use_numbered_episode_folder():
+    first = parse_audio_path(
+        r'Z:\TKKG CD Rip\TKKG 181 - Der Vertauschte Koffer\(01) [TKKG] Eine Zugfahrt mit Beule.mp3'
+    )
+    second = parse_audio_path(
+        r'Z:\TKKG CD Rip\TKKG 181 - Der Vertauschte Koffer\(02) [TKKG] Schweizer Käsefondue.mp3'
+    )
+    assert first and second
+    assert first.episode_number == second.episode_number == '181'
+    assert first.episode_title == second.episode_title == 'Der Vertauschte Koffer'
+    assert first.episode_key == second.episode_key
+    assert (first.track_number, second.track_number) == (1, 2)
+
+
+def test_repeated_episode_number_before_chapter_title_groups_by_folder():
+    first = parse_audio_path(
+        r'Z:\TKKG CD Rip\TKKG 041 - Heißes Gold im Silbersee\TKKG - Heißes Gold im Silbersee - 41 - Gestohlene Bibel.mp3'
+    )
+    second = parse_audio_path(
+        r'Z:\TKKG CD Rip\TKKG 041 - Heißes Gold im Silbersee\TKKG - Heißes Gold im Silbersee - 41 - Leere Spukbude.mp3'
+    )
+    assert first and second
+    assert first.episode_number == second.episode_number == '041'
+    assert first.episode_title == second.episode_title == 'Heißes Gold im Silbersee'
+    assert first.episode_key == second.episode_key
+    assert first.track_number is second.track_number is None
+    assert first.track_title == 'Gestohlene Bibel'
+
+
+def test_complete_file_in_numbered_folder_uses_folder_episode_number():
+    item = parse_audio_path(
+        r'Z:\TKKG CD Rip\TKKG 191 - Nord-Nordwest zum Hexenplatz\TKKG - 191 Nord-Nordwest zum Hexenplatz.mp3'
+    )
+    assert item
+    assert item.episode_number == '191'
+    assert item.episode_title == 'Nord-Nordwest zum Hexenplatz'
+
+
+def test_fake_episode_zero_inside_special_folder_remains_special():
+    item = parse_audio_path(
+        r'Z:\TKKG CD Rip\TKKG - Special Folgen\X07 - Drachenauge\TKKG - Folge 000 - Drachenauge.mp3'
+    )
+    assert item
+    assert item.episode_number is None
+    assert item.episode_title == 'X07 - Drachenauge'

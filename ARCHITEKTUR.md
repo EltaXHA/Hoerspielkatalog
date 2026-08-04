@@ -38,6 +38,13 @@ Die konfigurierbare Sammlungswurzel begrenzt den Zugriff auf lokale Coverdateien
 Der Abgleich liest private und offizielle Daten, verändert den privaten Bestand aber nicht. Primär wird
 über Serienname und Folgennummer verglichen; Einträge ohne Nummer werden über ihren Titel zugeordnet.
 
+## Dublettenreparatur
+
+Bestehende Trackpfade werden mit dem aktuellen Parser erneut analysiert. Nur mehrere Episode-Zeilen,
+die auf denselben strukturellen Quellschlüssel abgebildet werden, erscheinen als sichere Vorschläge.
+Einzel- und Stapelzusammenführungen erhalten Tracks, Sammlerstatus und Medienangaben. Vor jedem Stapel
+wird über die SQLite-Backup-API eine konsistente lokale Datenbanksicherung erzeugt.
+
 ## Grenzen von Milestone 1
 
 Lernregeln besitzen bereits ein persistentes Modell und eine deterministische Anwendung. Ihre Pflege über die Oberfläche und komplexe Musterregeln folgen erst nach einem überprüfbaren Korrektur-Workflow. Referenzdaten bleiben bewusst getrennt von privaten Besitzinformationen.

@@ -4,6 +4,7 @@ from sqlalchemy.orm import sessionmaker
 from app.database import Base
 from app.duplicate_repair import analyze_duplicate_tracks
 from app.models import Episode, Series, Track
+from app.series_variants import analyze_series_variants, canonical_series_name
 
 
 def test_analysis_proposes_only_tracks_with_same_reparsed_episode_key():
@@ -29,3 +30,35 @@ def test_analysis_proposes_only_tracks_with_same_reparsed_episode_key():
     assert analysis.total_proposals == 1
     assert analysis.proposals[0].track_count == 2
     assert analysis.proposals[0].episode_title == 'Die Jagd nach den Millionendieben'
+
+
+def test_database_backup_is_a_readable_sqlite_copy(tmp_path, monkeypatch):
+    import sqlite3
+    import app.database as database
+    source = tmp_path / 'source.db'
+    with sqlite3.connect(source) as connection:
+        connection.execute('CREATE TABLE marker (value TEXT)')
+        connection.execute("INSERT INTO marker VALUES ('safe')")
+    monkeypatch.setattr(database, 'DATABASE_PATH', source)
+    monkeypatch.setattr(database, 'DATABASE_URL', f'sqlite:///{source}')
+    monkeypatch.setattr(database, 'BASE_DIR', tmp_path)
+    backup = database.create_database_backup('test')
+    assert backup and backup.is_file()
+    with sqlite3.connect(backup) as connection:
+        assert connection.execute('SELECT value FROM marker').fetchone()[0] == 'safe'
+
+
+def test_cd_rip_is_detected_as_series_variant():
+    engine = create_engine('sqlite://')
+    Base.metadata.create_all(engine)
+    db = sessionmaker(bind=engine)()
+    target = Series(name='TKKG')
+    source = Series(name='TKKG CD Rip')
+    db.add_all([target, source])
+    db.commit()
+    proposals = analyze_series_variants(db)
+    assert canonical_series_name('TKKG CD Rip') == 'TKKG'
+    assert len(proposals) == 1
+    assert proposals[0].target_name == 'TKKG'
+    assert proposals[0].source_name == 'TKKG CD Rip'
+    assert proposals[0].ready

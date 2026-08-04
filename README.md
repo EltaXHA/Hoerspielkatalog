@@ -38,6 +38,9 @@ Abgleichseite zeigt fehlende Referenzfolgen und mögliche Dubletten im privaten 
 Unter **Dubletten** analysiert der verbesserte Parser bestehende Trackpfade erneut. Nur eindeutig zum
 selben Folgenordner oder derselben nummerierten Mehrteilfolge gehörende Einträge werden zur manuellen
 Zusammenführung angeboten. Tracks, Sammlerstatus und physische Medienangaben bleiben dabei erhalten.
+Mehrere geprüfte Vorschläge können ausgewählt und gemeinsam verarbeitet werden. Unmittelbar davor
+erzeugt die Anwendung automatisch eine konsistente Sicherung unter `backups/`; diese privaten
+SQLite-Sicherungen werden nicht versioniert.
 
 ## Tests
 

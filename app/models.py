@@ -74,6 +74,11 @@ class Track(Base):
 
     episode: Mapped[Episode] = relationship(back_populates="tracks")
 
+    @property
+    def sort_key(self) -> tuple[bool, int, str]:
+        """Sortiert gemischte nummerierte und unnummerierte Tracks stabil."""
+        return self.track_number is None, self.track_number or 0, self.filename.casefold()
+
 
 class MediaItem(Base):
     """Ein Besitzstatus je Medium. Später auf mehrere Exemplare erweiterbar."""
