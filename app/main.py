@@ -13,8 +13,11 @@ from sqlalchemy.orm import Session, selectinload
 from .database import Base, SessionLocal, engine
 from .importers import (import_directory_listing, preview_directory_listing,
                         refresh_cover_paths)
-from .models import Episode, ImportRun, LearningRule, MediaItem, Series, Track
+from .models import (Episode, ImportRun, LearningRule, MediaItem,
+                     ReferenceEpisode, Series, Track)
 from .preview_store import preview_store
+from .reference_catalog import (compare_catalog, import_reference_catalog,
+                                preview_reference_catalog)
 from .settings import (get_collection_root, is_within_collection,
                        set_collection_root)
 
@@ -348,3 +351,73 @@ def delete_rule(rule_id: int, db: Session = Depends(get_db)):
     db.delete(rule)
     db.commit()
     return RedirectResponse('/rules', status_code=303)
+
+
+@app.get('/reference', response_class=HTMLResponse)
+def reference_page(request: Request, db: Session = Depends(get_db)):
+    comparison = compare_catalog(db)
+    references = db.scalars(select(ReferenceEpisode).order_by(
+        ReferenceEpisode.series_name.collate('NOCASE'),
+        ReferenceEpisode.episode_number, ReferenceEpisode.official_title)).all()
+    return templates.TemplateResponse(request, 'reference.html', {
+        'comparison': comparison,
+        'references': references,
+        'imported': request.query_params.get('imported'),
+        'skipped': request.query_params.get('skipped'),
+        'error': request.query_params.get('error'),
+    })
+
+
+@app.post('/reference/preview', response_class=HTMLResponse)
+async def reference_preview(request: Request, upload: UploadFile = File(...),
+                            db: Session = Depends(get_db)):
+    raw = await upload.read()
+    try:
+        token = preview_store.put(raw, upload.filename)
+        preview = preview_reference_catalog(db, raw)
+    except ValueError as error:
+        return templates.TemplateResponse(request, 'reference.html', {
+            'comparison': compare_catalog(db), 'error': str(error),
+            'imported': None, 'skipped': None,
+        }, status_code=400)
+    return templates.TemplateResponse(request, 'reference_preview.html', {
+        'preview': preview, 'token': token,
+    })
+
+
+@app.post('/reference/confirm')
+def reference_confirm(token: str = Form(...), db: Session = Depends(get_db)):
+    pending = preview_store.pop(token)
+    if pending is None:
+        return RedirectResponse('/reference?error=Vorschau+abgelaufen.', status_code=303)
+    result = import_reference_catalog(db, pending.raw)
+    return RedirectResponse(f'/reference?imported={result.imported}&skipped={result.skipped}',
+                            status_code=303)
+
+
+@app.post('/reference/cancel')
+def reference_cancel(token: str = Form(...)):
+    preview_store.discard(token)
+    return RedirectResponse('/reference', status_code=303)
+
+
+@app.post('/reference/{reference_id}/delete')
+def delete_reference(reference_id: int, db: Session = Depends(get_db)):
+    reference = db.get(ReferenceEpisode, reference_id)
+    if reference is None:
+        return HTMLResponse('Referenzeintrag nicht gefunden', status_code=404)
+    db.delete(reference)
+    db.commit()
+    return RedirectResponse('/reference?deleted=1', status_code=303)
+
+
+@app.post('/reference/series-delete')
+def delete_reference_series(series_name: str = Form(...), db: Session = Depends(get_db)):
+    references = db.scalars(select(ReferenceEpisode).where(
+        ReferenceEpisode.series_name == series_name)).all()
+    if not references:
+        return HTMLResponse('Referenzserie nicht gefunden', status_code=404)
+    for reference in references:
+        db.delete(reference)
+    db.commit()
+    return RedirectResponse(f'/reference?deleted={len(references)}', status_code=303)

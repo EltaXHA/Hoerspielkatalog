@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Referenzkatalog – Hörspielarchiv{% endblock %}
+{% block content %}
+<h1>Referenzkatalog</h1>
+<p>Offizielle Folgenlisten bleiben getrennt von deinem privaten Bestand. Der Abgleich verändert keine Sammlungsdaten.</p>
+{% if error %}<div class="notice warning">{{ error }}</div>{% endif %}
+{% if imported is not none %}<div class="notice">{{ imported }} Referenzfolge(n) importiert, {{ skipped }} übersprungen.</div>{% endif %}
+{% if request.query_params.get('deleted') %}<div class="notice">{{ request.query_params.get('deleted') }} Referenzeintrag/-einträge gelöscht. Dein privater Bestand wurde nicht verändert.</div>{% endif %}
+<section class="stats">
+  <article><strong>{{ comparison.reference_count }}</strong><span>Referenzfolgen</span></article>
+  <article><strong>{{ comparison.matched_count }}</strong><span>im Bestand</span></article>
+  <article><strong>{{ comparison.missing|length }}</strong><span>fehlen</span></article>
+  <article><strong>{{ comparison.duplicates|length }}</strong><span>mögliche Dubletten</span></article>
+</section>
+<section class="panel narrow-left"><h2>Referenzliste importieren</h2>
+  <p>CSV mit mindestens <code>Serie</code> und <code>Titel</code>. Optional: <code>Nummer</code>, <code>Verlag</code>, <code>Jahr</code>. Semikolon, Komma und Tabulator werden erkannt.</p>
+  <div class="reference-downloads"><a class="button secondary" href="/static/referenz-a-team.csv" download>A-Team · 12 Folgen herunterladen</a><a href="/static/referenzliste-beispiel.csv" download>Leere Struktur anhand der Beispiel-CSV</a></div>
+  <p class="hint">A-Team-Quellen: <a href="https://www.hoerspiele.de/hsp_serie.asp?serie=304" target="_blank" rel="noreferrer">Hoerspiele.de</a> und <a href="https://de.wikipedia.org/wiki/Das_A-Team#H%C3%B6rspiel-Adaption" target="_blank" rel="noreferrer">Episodenübersicht der Hörspiel-Adaption</a>, abgerufen im August 2026.</p>
+  <form method="post" action="/reference/preview" enctype="multipart/form-data"><label>CSV-Datei<input type="file" name="upload" accept=".csv,.txt,text/csv,text/plain" required></label><button type="submit">Vorschau anzeigen</button></form>
+</section>
+<section class="panel history"><h2>Fehlende Folgen</h2><div class="table-scroll"><table><thead><tr><th>Serie</th><th>Folge</th><th>Offizieller Titel</th><th>Jahr</th></tr></thead><tbody>{% for item in comparison.missing %}<tr><td>{{ item.series_name }}</td><td>{{ item.episode_number or '–' }}</td><td>{{ item.official_title }}</td><td>{{ item.release_year or '–' }}</td></tr>{% else %}<tr><td colspan="4">Mit den vorhandenen Referenzdaten fehlen keine Folgen.</td></tr>{% endfor %}</tbody></table></div></section>
+<section class="panel history"><h2>Mögliche Dubletten im privaten Bestand</h2><div class="table-scroll"><table><thead><tr><th>Serie</th><th>Folge / Schlüssel</th><th>Einträge</th></tr></thead><tbody>{% for series_name, key, episodes in comparison.duplicates %}<tr><td>{{ series_name }}</td><td>{{ key }}</td><td>{% for episode in episodes %}<a href="/episodes/{{ episode.id }}">{{ episode.display_title }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</td></tr>{% else %}<tr><td colspan="3">Keine möglichen Dubletten erkannt.</td></tr>{% endfor %}</tbody></table></div></section>
+<section class="panel history"><h2>Referenzdaten verwalten</h2><p class="hint">Das Löschen betrifft nur den Referenzkatalog, niemals deine importierten MP3-Dateien oder Sammlungsangaben.</p><div class="table-scroll"><table><thead><tr><th>Serie</th><th>Folge</th><th>Titel</th><th>Aktion</th></tr></thead><tbody>{% for item in references %}<tr><td>{{ item.series_name }}</td><td>{{ item.episode_number or '–' }}</td><td>{{ item.official_title }}</td><td><form method="post" action="/reference/{{ item.id }}/delete" onsubmit="return confirm('Diesen Referenzeintrag wirklich löschen?')"><button class="danger compact" type="submit">Löschen</button></form></td></tr>{% else %}<tr><td colspan="4">Noch keine Referenzdaten importiert.</td></tr>{% endfor %}</tbody></table></div>
+{% if references %}<details class="series-delete"><summary>Komplette Referenzserie entfernen</summary><form method="post" action="/reference/series-delete" onsubmit="return confirm('Alle Referenzeinträge dieser Serie wirklich löschen?')"><label>Exakter Serienname<input name="series_name" list="reference-series" required></label><datalist id="reference-series">{% for group in references|groupby('series_name') %}<option value="{{ group.grouper }}">{% endfor %}</datalist><button class="danger" type="submit">Referenzserie löschen</button></form></details>{% endif %}</section>
+{% endblock %}

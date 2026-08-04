@@ -32,6 +32,12 @@ Vor jedem Import erzeugt die Anwendung eine schreibgeschützte Vorschau. Die hoc
 maximal 30 Minuten in einem prozesslokalen Arbeitsspeicher und wird nach Bestätigung oder Abbruch entfernt.
 Die konfigurierbare Sammlungswurzel begrenzt den Zugriff auf lokale Coverdateien.
 
+## Referenzabgleich
+
+`app/reference_catalog.py` importiert offizielle CSV-Folgenlisten idempotent in `reference_episodes`.
+Der Abgleich liest private und offizielle Daten, verändert den privaten Bestand aber nicht. Primär wird
+über Serienname und Folgennummer verglichen; Einträge ohne Nummer werden über ihren Titel zugeordnet.
+
 ## Grenzen von Milestone 1
 
 Lernregeln besitzen bereits ein persistentes Modell und eine deterministische Anwendung. Ihre Pflege über die Oberfläche und komplexe Musterregeln folgen erst nach einem überprüfbaren Korrektur-Workflow. Referenzdaten bleiben bewusst getrennt von privaten Besitzinformationen.

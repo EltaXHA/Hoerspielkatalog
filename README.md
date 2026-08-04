@@ -28,6 +28,13 @@ gespeichert. Hochgeladene Verzeichnislisten werden zunächst nur im Arbeitsspeic
 einer ausdrücklichen Bestätigung schreibt der Import neue Datensätze. Korrektur- und Lernregeln für
 Seriennamen und Folgentitel lassen sich über **Lernregeln** verwalten.
 
+## Referenzkatalog
+
+Unter **Referenzkatalog** können offizielle Folgenlisten als CSV zunächst sicher geprüft und danach
+importiert werden. Benötigt werden die Spalten `Serie` und `Titel`; `Nummer`, `Verlag` und `Jahr` sind
+optional. Referenzdaten bleiben von privaten Bestands- und Sammlungsinformationen getrennt. Die
+Abgleichseite zeigt fehlende Referenzfolgen und mögliche Dubletten im privaten Bestand.
+
 ## Tests
 
 ```powershell
