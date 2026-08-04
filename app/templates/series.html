@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}{{ series.name }} – Hörspielarchiv{% endblock %}
+{% block content %}
+<a class="back" href="/">← Zur Serienübersicht</a>
+<section class="series-head"><img class="large-cover" src="/series/{{ series.id }}/cover" alt="Cover {{ series.name }}"><div><h1>{{ series.name }}</h1><p>{{ series.publisher or 'Verlag unbekannt' }}{% if series.year_text %} · {{ series.year_text }}{% endif %}</p><strong>{{ episodes|length }} Folgen / Veröffentlichungen</strong></div></section>
+{% if request.query_params.get('merge_error') %}<div class="notice warning">Zum Zusammenfassen müssen mindestens zwei Veröffentlichungen markiert werden.</div>{% endif %}
+<form method="post" action="/series/{{ series.id }}/merge">
+<section class="merge-bar"><strong>Sonderfälle manuell zusammenfassen</strong><label>Folge <input name="number" placeholder="z. B. 001"></label><label>Gemeinsamer Titel <input name="title" placeholder="z. B. Folge 1"></label><button type="submit">Markierte zusammenfassen</button></section>
+<section class="episode-list">
+{% for episode in episodes %}
+<article class="episode-card" id="episode-{{ episode.id }}">
+  <label class="select-episode"><input type="checkbox" name="episode_ids" value="{{ episode.id }}"> markieren</label>
+  <img class="episode-cover" src="/episodes/{{ episode.id }}/cover" alt="Cover {{ episode.display_title }}" loading="lazy">
+  <div class="episode-main"><div class="episode-title"><span class="episode-number">{{ episode.display_number or '–' }}</span><div><h2><a class="episode-link" href="/episodes/{{ episode.id }}">{{ episode.display_title }}</a></h2><p>{{ episode.publisher or series.publisher or 'Verlag unbekannt' }}{% if episode.year_text %} · {{ episode.year_text }}{% endif %}</p></div></div>
+  <details {% if episode.tracks|length > 1 %}open{% endif %}><summary>{{ episode.tracks|length }} Audiodatei{% if episode.tracks|length != 1 %}en{% endif %} / Teile</summary><ol class="tracks">{% for track in episode.tracks|sort(attribute='track_number') %}<li><div><strong>{{ track.part_label or ('Track ' ~ track.track_number if track.track_number else 'Audiodatei') }}</strong>{% if track.track_title %}<span> – {{ track.track_title }}</span>{% endif %}</div><code>{{ track.filename }}</code><small>{{ track.original_path }}</small></li>{% endfor %}</ol></details><a class="detail-button" href="/episodes/{{ episode.id }}">Details & Medien</a></div>
+  <aside><span class="status {{ episode.recognition_status }}">{{ episode.recognition_status }} · {{ episode.confidence }}%</span><details class="edit"><summary>Korrigieren</summary><div class="edit-fields"><label>Folgennummer<input form="edit-{{ episode.id }}" name="number" value="{{ episode.manual_number or episode.episode_number or '' }}"></label><label>Titel<input form="edit-{{ episode.id }}" name="title" value="{{ episode.manual_title or episode.detected_title }}"></label><button form="edit-{{ episode.id }}" type="submit">Speichern</button></div></details></aside>
+</article>
+{% else %}<div class="empty"><h2>Keine Folgen erkannt</h2></div>{% endfor %}
+</section>
+</form>
+{% for episode in episodes %}<form id="edit-{{ episode.id }}" method="post" action="/episodes/{{ episode.id }}/edit"></form>{% endfor %}
+{% endblock %}

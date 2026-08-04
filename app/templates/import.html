@@ -1,0 +1,5 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="panel narrow"><h1>Sammlung importieren</h1><p>Unterstützt <code>dir /s /b</code>-Listen in UTF-8 und CP850. Der feste Stamm ist <code>{{ collection_root }}</code>.</p><form method="post" enctype="multipart/form-data"><label>Textdatei auswählen<input type="file" name="upload" accept=".txt" required></label><button class="button" type="submit">Import starten</button></form><p class="hint">Coverpfade werden aus der Liste erkannt. Die Bilder werden beim Anzeigen direkt von Z:\ geladen und nicht kopiert.</p></section>
+{% if runs %}<section class="panel"><h2>Letzte Importe</h2><table><thead><tr><th>Zeit</th><th>Datei</th><th>Kodierung</th><th>Tracks neu</th><th>Folgen neu</th><th>Übersprungen</th></tr></thead><tbody>{% for run in runs %}<tr><td>{{ run.created_at.strftime('%d.%m.%Y %H:%M') }}</td><td>{{ run.filename or '–' }}</td><td>{{ run.encoding }}</td><td>{{ run.imported_tracks }}</td><td>{{ run.created_episodes }}</td><td>{{ run.skipped_tracks }}</td></tr>{% endfor %}</tbody></table></section>{% endif %}
+{% endblock %}

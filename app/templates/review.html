@@ -1,0 +1,6 @@
+{% extends "base.html" %}
+{% block title %}Zuordnung prüfen – Hörspielkatalog{% endblock %}
+{% block content %}
+<a class="back" href="/">← Zur Serienübersicht</a><h1>Unsichere Zuordnungen</h1><p>Diese Einträge konnten nicht zuverlässig als Folge erkannt werden. Öffne die Serie, um Titel zu korrigieren oder mehrere Einträge zusammenzufassen.</p>
+<section class="review-list">{% for episode in episodes %}<a class="review-row" href="/series/{{ episode.series_id }}#episode-{{ episode.id }}"><strong>{{ episode.series.name }}</strong><span>{{ episode.display_number or '–' }} · {{ episode.display_title }}</span><small>{{ episode.tracks|length }} Datei(en) · {{ episode.confidence }}%</small></a>{% else %}<div class="empty"><h2>Keine unsicheren Einträge</h2></div>{% endfor %}</section>
+{% endblock %}

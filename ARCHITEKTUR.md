@@ -1,0 +1,33 @@
+# Architektur
+
+## Überblick
+
+Die lokale FastAPI-Anwendung rendert HTML mit Jinja2. Routen verwenden kurzlebige SQLAlchemy-Sitzungen; SQLite speichert Referenz-, Import- und Sammlungsdaten. Die Anwendung benötigt für den normalen Betrieb keinen externen Dienst.
+
+## Datenmodell
+
+- `Series`: erkannte Serie
+- `Episode`: konkrete Veröffentlichung/Folge (der historische Tabellenname bleibt zur Datenkompatibilität bestehen)
+- `Track`: importierte Audiodatei
+- `MediaItem`: privater Besitzstatus je Medium
+- `Cover`: gefundene Coverdatei und Herkunft
+- `LearningRule`: bestätigte Normalisierungsregel
+- `ReferenceEpisode`: getrennte offizielle Referenzinformation
+- `ImportRun`: protokollierter Importlauf
+
+## Import-Pipeline
+
+`app/importers/pipeline.py` orchestriert einen Import, ohne Fachlogik zu duplizieren:
+
+1. Der Parser dekodiert und analysiert Pfade.
+2. `learning_rules.py` normalisiert bestätigte Werte.
+3. `series.py` ermittelt oder erzeugt Serien.
+4. `releases.py` gruppiert Dateien zu Veröffentlichungen.
+5. `tracks.py` legt eindeutige Tracks an.
+6. `covers.py` aktualisiert lokale Coverpfade.
+
+Ein zweiter Import derselben Liste ist idempotent: bereits bekannte Pfade werden übersprungen. Die Transaktion wird erst nach vollständiger Verarbeitung bestätigt.
+
+## Grenzen von Milestone 1
+
+Lernregeln besitzen bereits ein persistentes Modell und eine deterministische Anwendung. Ihre Pflege über die Oberfläche und komplexe Musterregeln folgen erst nach einem überprüfbaren Korrektur-Workflow. Referenzdaten bleiben bewusst getrennt von privaten Besitzinformationen.

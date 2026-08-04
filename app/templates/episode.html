@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}{{ episode.series.name }} – {{ episode.display_title }}{% endblock %}
+{% block content %}
+<a class="back" href="/series/{{ episode.series.id }}">← Zurück zu {{ episode.series.name }}</a>
+{% if saved %}<div class="notice">Änderungen wurden gespeichert.</div>{% endif %}
+<section class="episode-detail-head">
+  <img class="detail-cover" src="/episodes/{{ episode.id }}/cover" alt="Cover {{ episode.display_title }}">
+  <div>
+    <p class="eyebrow">{{ episode.series.name }}</p>
+    <h1>{% if episode.display_number %}Folge {{ episode.display_number }} · {% endif %}{{ episode.display_title }}</h1>
+    <p>{{ episode.publisher or episode.series.publisher or 'Verlag unbekannt' }}{% if episode.year_text %} · {{ episode.year_text }}{% endif %}</p>
+    <div class="badges">
+      {% for key, label in media_types %}{% if media[key].owned %}<span class="medium-badge">{{ label }}</span>{% endif %}{% endfor %}
+    </div>
+  </div>
+</section>
+
+<section class="detail-grid">
+  <div class="panel">
+    <h2>Medien in meiner Sammlung</h2>
+    <p class="hint">Digital wird beim Import automatisch erkannt. MC, LP und CD kannst du hier ergänzen.</p>
+    <div class="media-tabs">
+      {% for key, label in media_types %}
+      {% set item = media[key] %}
+      <details class="media-tab" id="{{ key }}" {% if key == 'digital' %}open{% endif %}>
+        <summary><span>{{ label }}</span><strong class="owned-state {{ 'yes' if item.owned else 'no' }}">{{ 'vorhanden' if item.owned else 'nicht vorhanden' }}</strong></summary>
+        <form method="post" action="/episodes/{{ episode.id }}/media/{{ key }}" class="media-form">
+          <label class="check"><input type="checkbox" name="owned" {% if item.owned %}checked{% endif %}> Dieses Medium besitze ich</label>
+          <label>Zustand<select name="condition"><option value="">– auswählen –</option>{% for condition in ['Neu / neuwertig','Sehr gut','Gut','Akzeptabel','Beschädigt'] %}<option {% if item.condition == condition %}selected{% endif %}>{{ condition }}</option>{% endfor %}</select></label>
+          <label>Auflage / Ausgabe<input name="edition" value="{{ item.edition or '' }}" placeholder="z. B. Erstauflage, Neuauflage"></label>
+          <label>Lagerort<input name="storage_location" value="{{ item.storage_location or '' }}" placeholder="z. B. Regal 2 oder Z:\"></label>
+          <label>Bemerkung<textarea name="notes" rows="3" placeholder="Katalognummer, Coverzustand, Besonderheiten …">{{ item.notes or '' }}</textarea></label>
+          <button type="submit">{{ label }} speichern</button>
+        </form>
+      </details>
+      {% endfor %}
+    </div>
+  </div>
+
+  <aside class="panel">
+    <h2>Sammlerstatus</h2>
+    <form method="post" action="/episodes/{{ episode.id }}/collection" class="collection-form">
+      <label class="check"><input type="checkbox" name="heard" {% if episode.heard %}checked{% endif %}> Gehört</label>
+      <label class="check"><input type="checkbox" name="favorite" {% if episode.favorite %}checked{% endif %}> Lieblingsfolge</label>
+      <label class="check"><input type="checkbox" name="wishlist" {% if episode.wishlist %}checked{% endif %}> Wunschliste</label>
+      <label>Eigene Notizen<textarea name="personal_notes" rows="5">{{ episode.personal_notes or '' }}</textarea></label>
+      <label>Beschreibung<textarea name="description" rows="7" placeholder="Inhaltsbeschreibung – derzeit manuell, Internet-Abgleich folgt später.">{{ episode.description or '' }}</textarea></label>
+      <label>Quelle / Link<input type="url" name="description_source" value="{{ episode.description_source or '' }}" placeholder="https://…"></label>
+      <button type="submit">Status und Beschreibung speichern</button>
+    </form>
+  </aside>
+</section>
+
+<section class="panel track-panel">
+  <h2>Digitale Dateien</h2>
+  <ol class="tracks">{% for track in episode.tracks|sort(attribute='track_number') %}<li><div><strong>{{ track.part_label or ('Track ' ~ track.track_number if track.track_number else 'Audiodatei') }}</strong>{% if track.track_title %}<span> – {{ track.track_title }}</span>{% endif %}</div><code>{{ track.filename }}</code><small>{{ track.original_path }}</small></li>{% else %}<li>Keine digitalen Dateien zugeordnet.</li>{% endfor %}</ol>
+</section>
+{% endblock %}
