@@ -42,6 +42,10 @@ def test_access_can_be_configured_and_protects_archive():
         db.commit()
     try:
         with TestClient(app) as client:
+            setup_page = client.get('/auth/setup')
+            assert setup_page.status_code == 200
+            assert 'Zugang einrichten' in setup_page.text
+
             setup = client.post('/auth/setup', data={
                 'username': 'archiv-admin',
                 'password': 'eine-sehr-lange-testphrase',

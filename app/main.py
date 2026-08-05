@@ -7,7 +7,7 @@ from urllib.parse import quote, urlencode
 from uuid import UUID, uuid4
 
 from fastapi import Depends, FastAPI, File, Form, Request, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import func, inspect, or_, select, text
@@ -26,8 +26,8 @@ from .folder_browser import (filter_folder_groups, find_folder_entry,
                              summarize_folder_groups)
 from .importers import (import_directory_listing, preview_directory_listing,
                         refresh_cover_paths)
-from .models import (Episode, FolderMediaStatus, ImportRun, LearningRule, MediaItem,
-                     ReferenceEpisode, Series, Track)
+from .models import (AppSetting, Episode, FolderMediaStatus, ImportRun, LearningRule,
+                     MediaItem, ReferenceEpisode, Series, Track)
 from .preview_store import preview_store
 from .reference_catalog import (compare_catalog, import_reference_catalog,
                                 preview_reference_catalog)
