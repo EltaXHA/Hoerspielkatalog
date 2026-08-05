@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="hero home-hero"><div><p class="eyebrow">Einfache Ordneransicht</p><h1>Deine Hörspiele</h1><p>Diese Übersicht zeigt die Sammlung so, wie sie tatsächlich auf dem Laufwerk abgelegt ist. Es wird nichts automatisch umbenannt oder zusammengeführt.</p><small>Sammlungsstamm: <code>{{ collection_root }}</code></small></div><div class="hero-actions"><a class="button secondary" href="/catalog">Zum intelligenten Katalog</a></div></section>
+<section class="stats folder-stats"><article><strong>{{ rows|length }}</strong><span>Serienordner</span></article><article><strong>{{ audio_files }}</strong><span>Audiodateien vorhanden</span></article></section>
+<div class="toolbar"><form class="search" method="get" action="/"><input name="q" value="{{ q }}" placeholder="Serienordner suchen"><button>Suchen</button></form></div>
+<div class="section-heading"><div><p class="eyebrow">Direkt vom Laufwerk</p><h2>Alle Serienordner</h2></div><span>{{ rows|length }} Ordner angezeigt</span></div>
+<section class="folder-grid">
+{% for series in rows %}<a class="folder-card" href="/folders/series?name={{ series.name|urlencode }}"><img class="folder-cover" src="/series/{{ series.cover_series_id }}/cover" alt="Cover {{ series.name }}" loading="lazy"><div><h2>{{ series.name }}</h2><p>{{ series.child_folders|length }} Unterordner · {{ series.audio_files }} Audiodateien</p></div></a>
+{% else %}<div class="empty"><h2>Keine passenden Serienordner gefunden</h2></div>{% endfor %}
+</section>
+{% endblock %}

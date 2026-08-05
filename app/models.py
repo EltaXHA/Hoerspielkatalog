@@ -162,3 +162,18 @@ class AppSetting(Base):
     value: Mapped[str] = mapped_column(Text)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow,
                                                   onupdate=datetime.utcnow)
+
+
+class FolderMediaStatus(Base):
+    """Einfacher Besitzstatus für einen tatsächlichen Datei- oder Ordnerpfad."""
+
+    __tablename__ = "folder_media_status"
+
+    path_key: Mapped[str] = mapped_column(Text, primary_key=True)
+    mc: Mapped[bool] = mapped_column(Boolean, default=False)
+    lp: Mapped[bool] = mapped_column(Boolean, default=False)
+    cd: Mapped[bool] = mapped_column(Boolean, default=False)
+    cover_path: Mapped[str | None] = mapped_column(Text, nullable=True)
+    cover_source_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow,
+                                                  onupdate=datetime.utcnow)

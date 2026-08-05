@@ -14,6 +14,7 @@ VOLUME_SUFFIX = re.compile(
     r"\s*[-_,]?\s*ultimative\s+sammlung\s+volume\s+\d+\s*$",
     re.IGNORECASE,
 )
+EPISODE_FOLDER_MARKER = re.compile(r'\b(?:folge|fall|band)\s*\d+', re.IGNORECASE)
 
 
 @dataclass(slots=True)
@@ -44,13 +45,29 @@ def collection_name_from_folder(folder_name: str) -> str | None:
     return re.sub(r"\s+", " ", name) or None
 
 
-def _track_collection_folder(path_text: str) -> tuple[str, str] | None:
+def _comparable_name(value: str) -> str:
+    value = value.casefold().replace('capitain', 'captain')
+    return re.sub(r'[^a-z0-9äöüß]+', ' ', value).strip()
+
+
+def _track_collection_folder(path_text: str, source_name: str) -> tuple[str, str] | None:
     path = PureWindowsPath(path_text)
     root_index = 1 if path.drive else 0
     if len(path.parts) <= root_index + 2:
         return None
     folder = path.parts[root_index + 1]
     target = collection_name_from_folder(folder)
+    if target is None:
+        # Benannte Unterreihen liegen eine Ebene über ihren Folgenordnern. Der
+        # gemeinsame Serienanfang verhindert, dass normale Folgenordner zu
+        # eigenen Serien werden. Häufiger Schreibfehler Capitain/Captain ist
+        # für den Vergleich gleichwertig, der echte Ordnername bleibt erhalten.
+        nested_below_folder = len(path.parts) > root_index + 3
+        source_key = _comparable_name(source_name)
+        folder_key = _comparable_name(folder)
+        if (nested_below_folder and source_key and folder_key.startswith(source_key)
+                and not EPISODE_FOLDER_MARKER.search(folder)):
+            target = re.sub(r'\s+', ' ', folder).strip(' -_,')
     return (target, folder) if target else None
 
 
@@ -66,7 +83,7 @@ def analyze_series_collections(db: Session) -> list[CollectionProposal]:
         recognized_targets: set[str] = set()
         unresolved = 0
         for episode in series.episodes:
-            parsed_locations = [_track_collection_folder(track.original_path)
+            parsed_locations = [_track_collection_folder(track.original_path, series.name)
                                 for track in episode.tracks]
             if not parsed_locations or any(item is None for item in parsed_locations):
                 unresolved += 1

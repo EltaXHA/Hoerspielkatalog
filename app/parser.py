@@ -7,6 +7,8 @@ from pathlib import PureWindowsPath
 AUDIO_EXTENSIONS = {'.mp3', '.m4a', '.ogg', '.flac', '.wav'}
 COVER_NAMES_ORDERED = ('cover.jpg', 'folder.jpg', 'front.jpg', 'albumartsmall.jpg')
 COVER_NAMES = set(COVER_NAMES_ORDERED)
+COVER_EXTENSIONS = {'.jpg', '.jpeg', '.png', '.webp'}
+COVER_EXCLUDES = re.compile(r'\b(?:back|backside|rear|rückseite|rueckseite)\b', re.I)
 PUBLISHERS = [
     'EUROPA', 'Karussell', 'Maritim', 'Kiosk', 'Poly', 'Polyband', 'Teldec',
     'Tonstudio Braun', 'Zauberstern', 'Edel', 'Ravensburger', 'Goya LiT',
@@ -16,6 +18,10 @@ TRACK_IN_NAME = re.compile(r'\btrack\s*[#._ -]*(\d{1,3})\b', re.I)
 LEADING_TRACK = re.compile(r'^(\d{1,3})\s*[. _-]+\s*(.+)$', re.I)
 MIDDLE_TRACK = re.compile(r'^.+?\s+-\s+(\d{1,3})\s+-\s+(.+)$', re.I)
 PAREN_TRACK = re.compile(r'^\((\d{1,3})\)\s*(?:\[[^]]+\]\s*)?(.+)$', re.I)
+TRAILING_TRACK = re.compile(r'^(.+?)\s+[-_.]\s*(\d{1,3})$', re.I)
+NUMBERED_CHAPTER_TRACK = re.compile(
+    r'^(\d{1,3})\s*[. _-]+\s*(.+?(?:[\s_-])(?:kapitel|teil)\s*\d{1,3}.*)$', re.I,
+)
 EXPLICIT_EPISODE_PART = re.compile(
     r'^\d{1,4}\s*[-_. ]+\s*(?:(?:folge|fall)|.+?[,;]\s*(?:folge|fall))'
     r'\s*(\d{1,4})\s*[-_:., ]+\s*(.+?)'
@@ -59,6 +65,24 @@ def decode_directory_list(raw: bytes) -> tuple[str, str]:
         return raw.decode('utf-8'), 'utf-8'
     except UnicodeDecodeError:
         return raw.decode('cp850', errors='replace'), 'cp850'
+
+
+def cover_name_rank(filename: str) -> int | None:
+    """Bewertet Frontcover bevorzugt und schließt erkennbare Rückseiten aus."""
+    path = PureWindowsPath(filename)
+    name = path.name.casefold()
+    if path.suffix.casefold() not in COVER_EXTENSIONS or COVER_EXCLUDES.search(path.stem):
+        return None
+    if name in COVER_NAMES:
+        return COVER_NAMES_ORDERED.index(name)
+    stem = path.stem.casefold()
+    if 'front' in stem:
+        return 10
+    if 'cover' in stem:
+        return 20
+    if 'folder' in stem:
+        return 30
+    return 50
 
 
 def _metadata_from_series_folder(folder: str) -> tuple[str, str | None, str | None]:
@@ -176,6 +200,8 @@ def parse_audio_path(path_text: str) -> ParsedAudio | None:
     explicit_part = EXPLICIT_EPISODE_PART.match(path.stem.strip())
     episode_folder = _episode_folder(path, root_index)
     generic_track_number, generic_track_title = _generic_track_info(path.stem)
+    trailing_track = TRAILING_TRACK.match(path.stem.strip())
+    numbered_chapter_track = NUMBERED_CHAPTER_TRACK.match(path.stem.strip())
 
     if explicit_part:
         number = explicit_part.group(1).zfill(3)
@@ -214,6 +240,24 @@ def parse_audio_path(path_text: str) -> ParsedAudio | None:
         track_number = int(track_match.group(1))
         track_title = None
         part_label = None
+    elif numbered_chapter_track and deep_enough:
+        number = None
+        title = path.parent.name.strip() or path.stem
+        source_key = f'folder:{str(path.parent).casefold()}'
+        track_number = int(numbered_chapter_track.group(1))
+        track_title = numbered_chapter_track.group(2).strip(' -_.') or None
+        part_label = None
+        confidence = 88
+    elif trailing_track and deep_enough:
+        # Ein eigener, unnummerierter Albumordner mit fortlaufend nummerierten
+        # Dateien beschreibt ein Hörspiel mit mehreren Tracks, keine Einzelfolgen.
+        number = None
+        title = path.parent.name.strip() or path.stem
+        source_key = f'folder:{str(path.parent).casefold()}'
+        track_number = int(trailing_track.group(2))
+        track_title = trailing_track.group(1).strip(' -_.') or None
+        part_label = None
+        confidence = 82
     elif part:
         number, part_label, track_title, track_number = part
         # Alle Seiten/Teile derselben Nummer im gleichen Ordner werden zu einer Veröffentlichung.
@@ -256,10 +300,9 @@ def find_covers(lines: list[str]) -> tuple[dict[str, str], dict[str, str]]:
         if not line:
             continue
         path = PureWindowsPath(line)
-        name = path.name.casefold()
-        if name not in COVER_NAMES:
+        rank = cover_name_rank(path.name)
+        if rank is None:
             continue
-        rank = COVER_NAMES_ORDERED.index(name)
         folder_key = str(path.parent).casefold()
         if folder_key not in folder_ranked or rank < folder_ranked[folder_key]:
             folder_covers[folder_key] = line

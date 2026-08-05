@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from .models import AppSetting
 
 COLLECTION_ROOT_KEY = "collection_root"
+DISCOGS_TOKEN_KEY = "discogs_token"
 DEFAULT_COLLECTION_ROOT = os.getenv("HOERSPIELARCHIV_COLLECTION_ROOT", "Z:\\")
 
 
@@ -33,6 +34,23 @@ def set_collection_root(db: Session, value: str) -> str:
         db.add(AppSetting(key=COLLECTION_ROOT_KEY, value=normalized))
     db.commit()
     return normalized
+
+
+def get_discogs_token(db: Session) -> str | None:
+    setting = db.get(AppSetting, DISCOGS_TOKEN_KEY)
+    return setting.value if setting and setting.value.strip() else None
+
+
+def set_discogs_token(db: Session, value: str) -> None:
+    token = value.strip()
+    if not token:
+        raise ValueError('Bitte einen Discogs-Zugangsschlüssel eingeben.')
+    setting = db.get(AppSetting, DISCOGS_TOKEN_KEY)
+    if setting:
+        setting.value = token
+    else:
+        db.add(AppSetting(key=DISCOGS_TOKEN_KEY, value=token))
+    db.commit()
 
 
 def is_within_collection(path_text: str, root_text: str) -> bool:

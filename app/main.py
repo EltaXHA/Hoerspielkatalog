@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 from pathlib import Path, PureWindowsPath
-from uuid import uuid4
+from urllib.parse import quote
+from uuid import UUID, uuid4
 
 from fastapi import Depends, FastAPI, File, Form, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
@@ -13,16 +14,19 @@ from sqlalchemy.orm import Session, selectinload
 from .database import Base, SessionLocal, create_database_backup, engine
 from .archive_browser import SearchFilters, archive_statistics, search_archive
 from .duplicate_repair import analyze_duplicate_tracks
+from .folder_browser import find_folder_entry, folder_series_detail, folder_series_overview
 from .importers import (import_directory_listing, preview_directory_listing,
                         refresh_cover_paths)
-from .models import (Episode, ImportRun, LearningRule, MediaItem,
+from .models import (Episode, FolderMediaStatus, ImportRun, LearningRule, MediaItem,
                      ReferenceEpisode, Series, Track)
 from .preview_store import preview_store
 from .reference_catalog import (compare_catalog, import_reference_catalog,
                                 preview_reference_catalog)
 from .reanalysis import analyze_existing_collection
+from .online_covers import (download_discogs_cover, download_online_cover,
+                            search_discogs_covers, search_online_covers)
 from .settings import (get_collection_root, is_within_collection,
-                       set_collection_root)
+                       get_discogs_token, set_collection_root, set_discogs_token)
 from .series_variants import analyze_series_variants
 from .series_collections import analyze_series_collections
 
@@ -41,6 +45,9 @@ def startup() -> None:
     Base.metadata.create_all(bind=engine)
     episode_columns = {column['name'] for column in inspect(engine).get_columns('episodes')}
     track_columns = {column['name'] for column in inspect(engine).get_columns('tracks')}
+    folder_media_columns = {
+        column['name'] for column in inspect(engine).get_columns('folder_media_status')
+    }
     migrations = {
         'description': 'ALTER TABLE episodes ADD COLUMN description TEXT',
         'description_source': 'ALTER TABLE episodes ADD COLUMN description_source TEXT',
@@ -57,6 +64,11 @@ def startup() -> None:
         for name, statement in migrations.items():
             if name not in episode_columns:
                 connection.execute(text(statement))
+        if 'cover_path' not in folder_media_columns:
+            connection.execute(text('ALTER TABLE folder_media_status ADD COLUMN cover_path TEXT'))
+        if 'cover_source_url' not in folder_media_columns:
+            connection.execute(text(
+                'ALTER TABLE folder_media_status ADD COLUMN cover_source_url TEXT'))
 
 
 def get_db():
@@ -103,6 +115,144 @@ def _ensure_media_items(db: Session, episode: Episode) -> dict[str, MediaItem]:
 
 
 @app.get('/', response_class=HTMLResponse)
+def folder_dashboard(request: Request, q: str = '', db: Session = Depends(get_db)):
+    rows = folder_series_overview(db, q)
+    return templates.TemplateResponse(request, 'folders.html', {
+        'rows': rows, 'q': q, 'collection_root': get_collection_root(db),
+        'audio_files': sum(item.audio_files for item in rows),
+    })
+
+
+@app.get('/folders/series', response_class=HTMLResponse)
+def folder_series_page(name: str, request: Request, db: Session = Depends(get_db)):
+    groups = folder_series_detail(db, name)
+    if not groups:
+        return HTMLResponse('Serienordner nicht gefunden', status_code=404)
+    return templates.TemplateResponse(request, 'folder_series.html', {
+        'series_name': name, 'groups': groups,
+        'audio_files': sum(item.audio_files for item in groups),
+        'saved': request.query_params.get('saved'),
+    })
+
+
+@app.post('/folders/media')
+def save_folder_media(name: str = Form(...), path_key: str = Form(...),
+                      mc: str | None = Form(None), lp: str | None = Form(None),
+                      cd: str | None = Form(None), db: Session = Depends(get_db)):
+    valid_keys = {
+        entry.path_key for group in folder_series_detail(db, name)
+        for entry in group.entries.values()
+    }
+    if path_key not in valid_keys:
+        return HTMLResponse('Ordnerzuordnung nicht gefunden', status_code=404)
+    status = db.get(FolderMediaStatus, path_key)
+    if status is None:
+        status = FolderMediaStatus(path_key=path_key)
+        db.add(status)
+    status.mc = mc is not None
+    status.lp = lp is not None
+    status.cd = cd is not None
+    db.commit()
+    return RedirectResponse(f'/folders/series?name={quote(name)}&saved=1', status_code=303)
+
+
+@app.get('/folders/cover-search', response_class=HTMLResponse)
+def folder_cover_search(name: str, path_key: str, request: Request, q: str = '',
+                        db: Session = Depends(get_db)):
+    entry = find_folder_entry(db, name, path_key)
+    if entry is None:
+        return HTMLResponse('Hörspielordner nicht gefunden', status_code=404)
+    query = q.strip() or f'{name} {entry.name}'
+    suggestions = []
+    error = None
+    discogs_token = get_discogs_token(db)
+    provider = 'MusicBrainz'
+    try:
+        if discogs_token:
+            suggestions = search_discogs_covers(query, discogs_token)
+            provider = 'Discogs'
+        if not suggestions:
+            suggestions = search_online_covers(query)
+            provider = 'MusicBrainz'
+    except Exception:
+        error = 'Die Online-Coversuche ist derzeit nicht erreichbar.'
+    return templates.TemplateResponse(request, 'folder_cover_search.html', {
+        'series_name': name, 'entry': entry, 'query': query,
+        'suggestions': suggestions, 'error': error, 'provider': provider,
+        'discogs_configured': bool(discogs_token),
+        'token_saved': request.query_params.get('token_saved'),
+    })
+
+
+@app.post('/settings/discogs-token')
+def save_discogs_token(token: str = Form(...), return_name: str = Form(''),
+                       return_path_key: str = Form(''), db: Session = Depends(get_db)):
+    try:
+        set_discogs_token(db, token)
+    except ValueError as error:
+        return HTMLResponse(str(error), status_code=400)
+    if return_name and return_path_key:
+        return RedirectResponse(
+            f'/folders/cover-search?name={quote(return_name)}'
+            f'&path_key={quote(return_path_key)}&token_saved=1', status_code=303)
+    return RedirectResponse('/import?discogs_saved=1', status_code=303)
+
+
+@app.post('/folders/cover-use')
+def use_online_folder_cover(name: str = Form(...), path_key: str = Form(...),
+                            provider: str = Form(...), release_id: str = Form(...),
+                            db: Session = Depends(get_db)):
+    entry = find_folder_entry(db, name, path_key)
+    if entry is None:
+        return HTMLResponse('Hörspielordner nicht gefunden', status_code=404)
+    if provider == 'discogs':
+        token = get_discogs_token(db)
+        if not token or not release_id.isdigit():
+            return HTMLResponse('Ungültige Discogs-Coverauswahl', status_code=400)
+        safe_release_id = str(int(release_id))
+        expected_source = f'https://www.discogs.com/release/{safe_release_id}'
+    elif provider == 'musicbrainz':
+        try:
+            safe_release_id = str(UUID(release_id))
+        except ValueError:
+            return HTMLResponse('Ungültige Coverauswahl', status_code=400)
+        expected_source = f'https://musicbrainz.org/release/{safe_release_id}'
+    else:
+        return HTMLResponse('Unbekannte Coverquelle', status_code=400)
+    relative = PureWindowsPath(path_key)
+    target = Path(get_collection_root(db), *relative.parts)
+    if target.suffix.casefold() in {'.mp3', '.m4a', '.ogg', '.flac', '.wav'}:
+        target = target.parent
+    if not is_within_collection(str(target), get_collection_root(db)) or not target.is_dir():
+        return HTMLResponse('Zielordner nicht gefunden', status_code=404)
+    try:
+        data = (download_discogs_cover(int(safe_release_id), token)
+                if provider == 'discogs' else download_online_cover(safe_release_id))
+    except Exception:
+        return HTMLResponse('Das ausgewählte Cover konnte nicht geladen werden.', status_code=502)
+    cover_path = target / f'cover-{provider}-{safe_release_id}.jpg'
+    cover_path.write_bytes(data)
+    status = db.get(FolderMediaStatus, path_key)
+    if status is None:
+        status = FolderMediaStatus(path_key=path_key)
+        db.add(status)
+    status.cover_path = str(cover_path)
+    status.cover_source_url = expected_source
+    db.commit()
+    return RedirectResponse(
+        f'/folders/series?name={quote(name)}&saved=cover', status_code=303)
+
+
+@app.get('/folders/cover')
+def folder_cover(path_key: str, db: Session = Depends(get_db)):
+    status = db.get(FolderMediaStatus, path_key)
+    cover = _safe_local_cover(status.cover_path if status else None, get_collection_root(db))
+    if cover:
+        return FileResponse(cover)
+    return HTMLResponse(status_code=404)
+
+
+@app.get('/catalog', response_class=HTMLResponse)
 def dashboard(request: Request, q: str = '', db: Session = Depends(get_db)):
     stats = {
         'series': db.scalar(select(func.count()).select_from(Series)) or 0,

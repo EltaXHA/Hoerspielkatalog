@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}{{ series.name }} – Hörspielarchiv{% endblock %}
 {% block content %}
-<a class="back" href="/">← Zur Serienübersicht</a>
+<a class="back" href="/catalog">← Zur Katalogübersicht</a>
 <section class="series-head"><img class="large-cover" src="/series/{{ series.id }}/cover" alt="Cover {{ series.name }}"><div><h1>{{ series.name }}</h1><p>{{ series.publisher or 'Verlag unbekannt' }}{% if series.year_text %} · {{ series.year_text }}{% endif %}</p><strong>{{ episodes|length }} Folgen / Veröffentlichungen</strong></div></section>
 {% if request.query_params.get('merge_error') %}<div class="notice warning">Zum Zusammenfassen müssen mindestens zwei Veröffentlichungen markiert werden.</div>{% endif %}
 <form method="post" action="/series/{{ series.id }}/merge">

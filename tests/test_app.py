@@ -4,7 +4,7 @@ from fastapi.testclient import TestClient
 
 from app.main import app
 from app.database import SessionLocal
-from app.models import (AppSetting, Episode, LearningRule, MediaItem,
+from app.models import (AppSetting, Episode, FolderMediaStatus, LearningRule, MediaItem,
                         ReferenceEpisode, Series, Track)
 from app.preview_store import MAX_UPLOAD_BYTES
 from sqlalchemy import func, select
@@ -15,6 +15,42 @@ def test_dashboard_is_runnable():
         response = client.get("/")
     assert response.status_code == 200
     assert "Hörspielarchiv" in response.text
+    assert "Ordnerübersicht" in response.text
+    with TestClient(app) as client:
+        catalog = client.get('/catalog')
+    assert catalog.status_code == 200
+
+
+def test_folder_media_status_can_be_saved_without_changing_catalog_media():
+    with TestClient(app) as client:
+        with SessionLocal() as db:
+            series = Series(name='Folder-Media-Web-Test')
+            db.add(series)
+            db.flush()
+            episode = Episode(series_id=series.id, source_key='folder-media',
+                              detected_title='Test', confidence=90)
+            db.add(episode)
+            db.flush()
+            db.add(Track(episode_id=episode.id,
+                         original_path=r'Z:\Folder-Media-Web-Test\Folge 01\01.mp3',
+                         filename='01.mp3', extension='mp3'))
+            db.commit()
+            episode_id = episode.id
+            series_id = series.id
+        response = client.post('/folders/media', data={
+            'name': 'Folder-Media-Web-Test',
+            'path_key': r'folder-media-web-test\folge 01',
+            'mc': 'on', 'cd': 'on',
+        }, follow_redirects=False)
+        assert response.status_code == 303
+    with SessionLocal() as db:
+        status = db.get(FolderMediaStatus, r'folder-media-web-test\folge 01')
+        assert status and status.mc and status.cd and not status.lp
+        assert db.scalar(select(func.count()).select_from(MediaItem).where(
+            MediaItem.episode_id == episode_id)) == 0
+        db.delete(status)
+        db.delete(db.get(Series, series_id))
+        db.commit()
 
 
 def test_review_page_is_paginated_and_filterable():
