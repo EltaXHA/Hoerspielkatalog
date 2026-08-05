@@ -21,6 +21,45 @@ def test_dashboard_is_runnable():
     assert catalog.status_code == 200
 
 
+def test_dashboard_offers_background_id3_scan(monkeypatch):
+    monkeypatch.setattr('app.main.cover_scan_job.status', lambda: {
+        'state': 'idle', 'total': 0, 'processed': 0, 'covers_found': 0,
+        'current_series': '', 'error': '',
+    })
+    started_with = []
+    monkeypatch.setattr(
+        'app.main.cover_scan_job.start',
+        lambda names, cache: started_with.append(names) or True,
+    )
+    with TestClient(app) as client:
+        page = client.get('/')
+        response = client.post('/folders/embedded-covers/all', follow_redirects=False)
+
+    assert 'Alle ID3-Cover prüfen' in page.text
+    assert response.status_code == 303
+    assert response.headers['location'] == '/?id3_scan=started'
+    assert started_with and isinstance(started_with[0], list)
+
+
+def test_dashboard_shows_total_physical_media_counts():
+    path_key = 'physical-dashboard-count-test'
+    with SessionLocal() as db:
+        db.add(FolderMediaStatus(path_key=path_key, mc=True, cd=True, lp=False))
+        db.commit()
+    try:
+        with TestClient(app) as client:
+            page = client.get('/')
+        assert re.search(r'<strong>\d+</strong><span>MC vorhanden</span>', page.text)
+        assert re.search(r'<strong>\d+</strong><span>CD vorhanden</span>', page.text)
+        assert re.search(r'<strong>\d+</strong><span>LP vorhanden</span>', page.text)
+    finally:
+        with SessionLocal() as db:
+            status = db.get(FolderMediaStatus, path_key)
+            if status:
+                db.delete(status)
+                db.commit()
+
+
 def test_folder_media_status_can_be_saved_without_changing_catalog_media():
     with TestClient(app) as client:
         with SessionLocal() as db:
@@ -41,14 +80,58 @@ def test_folder_media_status_can_be_saved_without_changing_catalog_media():
             'name': 'Folder-Media-Web-Test',
             'path_key': r'folder-media-web-test\folge 01',
             'mc': 'on', 'cd': 'on',
+            'return_q': 'Folge', 'return_cover': 'missing',
+            'return_medium': 'mc', 'open_group': 'Folge 01',
+            'anchor': 'entry-test',
         }, follow_redirects=False)
         assert response.status_code == 303
+        assert 'q=Folge' in response.headers['location']
+        assert 'cover=missing' in response.headers['location']
+        assert 'medium=mc' in response.headers['location']
+        assert response.headers['location'].endswith('#entry-test')
     with SessionLocal() as db:
         status = db.get(FolderMediaStatus, r'folder-media-web-test\folge 01')
         assert status and status.mc and status.cd and not status.lp
         assert db.scalar(select(func.count()).select_from(MediaItem).where(
             MediaItem.episode_id == episode_id)) == 0
         db.delete(status)
+        db.delete(db.get(Series, series_id))
+        db.commit()
+
+
+def test_folder_media_can_be_added_to_all_displayed_entries_at_once():
+    with TestClient(app) as client:
+        with SessionLocal() as db:
+            series = Series(name='Folder-Bulk-Media-Web-Test')
+            db.add(series)
+            db.flush()
+            series_id = series.id
+            keys = []
+            for index in (1, 2):
+                episode = Episode(series_id=series.id, source_key=f'bulk-{index}',
+                                  detected_title=f'Folge {index}', confidence=90)
+                db.add(episode)
+                db.flush()
+                folder = f'Folge {index:02d}'
+                db.add(Track(episode_id=episode.id,
+                             original_path=rf'Z:\Folder-Bulk-Media-Web-Test\{folder}\01.mp3',
+                             filename='01.mp3', extension='mp3'))
+                keys.append(rf'folder-bulk-media-web-test\{folder.casefold()}')
+            db.commit()
+        response = client.post('/folders/media/bulk', data={
+            'name': 'Folder-Bulk-Media-Web-Test',
+            'path_keys': keys,
+            'mc': 'on',
+        }, follow_redirects=False)
+        assert response.status_code == 303
+        assert 'saved=bulk' in response.headers['location']
+        assert 'updated=2' in response.headers['location']
+    with SessionLocal() as db:
+        statuses = [db.get(FolderMediaStatus, key) for key in keys]
+        assert all(status and status.mc and not status.lp and not status.cd
+                   for status in statuses)
+        for status in statuses:
+            db.delete(status)
         db.delete(db.get(Series, series_id))
         db.commit()
 

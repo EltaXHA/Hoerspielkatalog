@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path, PureWindowsPath
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 from uuid import UUID, uuid4
 
 from fastapi import Depends, FastAPI, File, Form, Request, UploadFile
@@ -14,7 +14,11 @@ from sqlalchemy.orm import Session, selectinload
 from .database import Base, SessionLocal, create_database_backup, engine
 from .archive_browser import SearchFilters, archive_statistics, search_archive
 from .duplicate_repair import analyze_duplicate_tracks
-from .folder_browser import find_folder_entry, folder_series_detail, folder_series_overview
+from .cover_scan_job import cover_scan_job
+from .embedded_covers import refresh_embedded_covers
+from .folder_browser import (filter_folder_groups, find_folder_entry,
+                             folder_series_detail, folder_series_overview,
+                             summarize_folder_groups)
 from .importers import (import_directory_listing, preview_directory_listing,
                         refresh_cover_paths)
 from .models import (Episode, FolderMediaStatus, ImportRun, LearningRule, MediaItem,
@@ -31,6 +35,7 @@ from .series_variants import analyze_series_variants
 from .series_collections import analyze_series_collections
 
 BASE_DIR = Path(__file__).resolve().parent
+PRIVATE_COVER_DIR = BASE_DIR.parent / 'private_covers'
 MEDIA_TYPES = (('digital', 'Digital / MP3'), ('mc', 'MC'), ('lp', 'LP'), ('cd', 'CD'))
 PHYSICAL_MEDIA_TYPES = tuple(item for item in MEDIA_TYPES if item[0] != 'digital')
 RULE_TYPES = (('series_name', 'Serienname'), ('episode_title', 'Folgentitel'))
@@ -69,6 +74,12 @@ def startup() -> None:
         if 'cover_source_url' not in folder_media_columns:
             connection.execute(text(
                 'ALTER TABLE folder_media_status ADD COLUMN cover_source_url TEXT'))
+        if 'embedded_cover_path' not in folder_media_columns:
+            connection.execute(text(
+                'ALTER TABLE folder_media_status ADD COLUMN embedded_cover_path TEXT'))
+        if 'embedded_cover_source' not in folder_media_columns:
+            connection.execute(text(
+                'ALTER TABLE folder_media_status ADD COLUMN embedded_cover_source TEXT'))
 
 
 def get_db():
@@ -117,28 +128,68 @@ def _ensure_media_items(db: Session, episode: Episode) -> dict[str, MediaItem]:
 @app.get('/', response_class=HTMLResponse)
 def folder_dashboard(request: Request, q: str = '', db: Session = Depends(get_db)):
     rows = folder_series_overview(db, q)
+    physical_stats = {
+        'mc': db.scalar(select(func.count()).select_from(FolderMediaStatus).where(
+            FolderMediaStatus.mc.is_(True))) or 0,
+        'cd': db.scalar(select(func.count()).select_from(FolderMediaStatus).where(
+            FolderMediaStatus.cd.is_(True))) or 0,
+        'lp': db.scalar(select(func.count()).select_from(FolderMediaStatus).where(
+            FolderMediaStatus.lp.is_(True))) or 0,
+    }
     return templates.TemplateResponse(request, 'folders.html', {
         'rows': rows, 'q': q, 'collection_root': get_collection_root(db),
         'audio_files': sum(item.audio_files for item in rows),
+        'cover_scan': cover_scan_job.status(),
+        'physical_stats': physical_stats,
     })
 
 
+@app.post('/folders/embedded-covers/all')
+def scan_all_folder_embedded_covers(db: Session = Depends(get_db)):
+    series_names = [item.name for item in folder_series_overview(db)]
+    started = cover_scan_job.start(series_names, PRIVATE_COVER_DIR)
+    return RedirectResponse(
+        f'/?id3_scan={"started" if started else "running"}', status_code=303)
+
+
+@app.get('/folders/embedded-covers/status')
+def all_folder_embedded_covers_status():
+    return cover_scan_job.status()
+
+
 @app.get('/folders/series', response_class=HTMLResponse)
-def folder_series_page(name: str, request: Request, db: Session = Depends(get_db)):
-    groups = folder_series_detail(db, name)
-    if not groups:
+def folder_series_page(name: str, request: Request, q: str = '', cover: str = '',
+                       medium: str = '', open_group: str = '',
+                       db: Session = Depends(get_db)):
+    all_groups = folder_series_detail(db, name)
+    if not all_groups:
         return HTMLResponse('Serienordner nicht gefunden', status_code=404)
+    cover = cover if cover in {'', 'missing', 'present'} else ''
+    medium = medium if medium in {
+        '', 'digital', 'mc', 'lp', 'cd', 'missing_mc', 'missing_lp', 'missing_cd'
+    } else ''
+    groups = filter_folder_groups(all_groups, q, cover, medium)
+    shown_entries = sum(len(group.entries) for group in groups)
     return templates.TemplateResponse(request, 'folder_series.html', {
         'series_name': name, 'groups': groups,
-        'audio_files': sum(item.audio_files for item in groups),
+        'audio_files': sum(item.audio_files for item in all_groups),
+        'summary': summarize_folder_groups(all_groups),
+        'q': q.strip(), 'cover_filter': cover, 'medium_filter': medium,
+        'shown_entries': shown_entries,
+        'open_group': open_group,
         'saved': request.query_params.get('saved'),
+        'updated': request.query_params.get('updated'),
+        'id3_covers': request.query_params.get('id3_covers'),
     })
 
 
 @app.post('/folders/media')
 def save_folder_media(name: str = Form(...), path_key: str = Form(...),
                       mc: str | None = Form(None), lp: str | None = Form(None),
-                      cd: str | None = Form(None), db: Session = Depends(get_db)):
+                      cd: str | None = Form(None), return_q: str = Form(''),
+                      return_cover: str = Form(''), return_medium: str = Form(''),
+                      open_group: str = Form(''), anchor: str = Form(''),
+                      db: Session = Depends(get_db)):
     valid_keys = {
         entry.path_key for group in folder_series_detail(db, name)
         for entry in group.entries.values()
@@ -153,7 +204,44 @@ def save_folder_media(name: str = Form(...), path_key: str = Form(...),
     status.lp = lp is not None
     status.cd = cd is not None
     db.commit()
-    return RedirectResponse(f'/folders/series?name={quote(name)}&saved=1', status_code=303)
+    parameters = urlencode({
+        'name': name, 'q': return_q, 'cover': return_cover,
+        'medium': return_medium, 'open_group': open_group, 'saved': '1',
+    })
+    fragment = f'#{quote(anchor)}' if anchor else ''
+    return RedirectResponse(f'/folders/series?{parameters}{fragment}', status_code=303)
+
+
+@app.post('/folders/media/bulk')
+def save_folder_media_bulk(name: str = Form(...), path_keys: list[str] = Form(...),
+                           mc: str | None = Form(None), lp: str | None = Form(None),
+                           cd: str | None = Form(None), return_q: str = Form(''),
+                           return_cover: str = Form(''), return_medium: str = Form(''),
+                           db: Session = Depends(get_db)):
+    selected_media = {'mc': mc is not None, 'lp': lp is not None, 'cd': cd is not None}
+    if not any(selected_media.values()):
+        return HTMLResponse('Bitte mindestens ein Medium auswählen.', status_code=400)
+    valid_keys = {
+        entry.path_key for group in folder_series_detail(db, name)
+        for entry in group.entries.values()
+    }
+    requested_keys = set(path_keys)
+    if not requested_keys or not requested_keys.issubset(valid_keys):
+        return HTMLResponse('Ordnerzuordnung nicht gefunden', status_code=404)
+    for path_key in requested_keys:
+        status = db.get(FolderMediaStatus, path_key)
+        if status is None:
+            status = FolderMediaStatus(path_key=path_key)
+            db.add(status)
+        for medium_name, selected in selected_media.items():
+            if selected:
+                setattr(status, medium_name, True)
+    db.commit()
+    parameters = urlencode({
+        'name': name, 'q': return_q, 'cover': return_cover,
+        'medium': return_medium, 'saved': 'bulk', 'updated': len(requested_keys),
+    })
+    return RedirectResponse(f'/folders/series?{parameters}', status_code=303)
 
 
 @app.get('/folders/cover-search', response_class=HTMLResponse)
@@ -219,8 +307,9 @@ def use_online_folder_cover(name: str = Form(...), path_key: str = Form(...),
         expected_source = f'https://musicbrainz.org/release/{safe_release_id}'
     else:
         return HTMLResponse('Unbekannte Coverquelle', status_code=400)
-    relative = PureWindowsPath(path_key)
-    target = Path(get_collection_root(db), *relative.parts)
+    target = Path(entry.target_directory) if entry.target_directory else None
+    if target is None:
+        return HTMLResponse('Zielordner nicht gefunden', status_code=404)
     if target.suffix.casefold() in {'.mp3', '.m4a', '.ogg', '.flac', '.wav'}:
         target = target.parent
     if not is_within_collection(str(target), get_collection_root(db)) or not target.is_dir():
@@ -246,10 +335,39 @@ def use_online_folder_cover(name: str = Form(...), path_key: str = Form(...),
 @app.get('/folders/cover')
 def folder_cover(path_key: str, db: Session = Depends(get_db)):
     status = db.get(FolderMediaStatus, path_key)
+    embedded = _safe_private_cover(
+        status.embedded_cover_path if status else None, PRIVATE_COVER_DIR)
+    if embedded:
+        return FileResponse(embedded)
     cover = _safe_local_cover(status.cover_path if status else None, get_collection_root(db))
     if cover:
         return FileResponse(cover)
     return HTMLResponse(status_code=404)
+
+
+def _safe_private_cover(path_text: str | None, cache_root: Path) -> Path | None:
+    if not path_text:
+        return None
+    candidate = Path(path_text)
+    try:
+        resolved = candidate.resolve()
+        root = cache_root.resolve()
+        if resolved.suffix.casefold() not in {'.jpg', '.jpeg', '.png', '.webp'}:
+            return None
+        if resolved != root and root not in resolved.parents:
+            return None
+        return resolved if resolved.is_file() else None
+    except OSError:
+        return None
+
+
+@app.post('/folders/embedded-covers')
+def scan_folder_embedded_covers(name: str = Form(...), db: Session = Depends(get_db)):
+    if not folder_series_detail(db, name):
+        return HTMLResponse('Serienordner nicht gefunden', status_code=404)
+    found = refresh_embedded_covers(db, name, PRIVATE_COVER_DIR)
+    return RedirectResponse(
+        f'/folders/series?name={quote(name)}&id3_covers={found}', status_code=303)
 
 
 @app.get('/catalog', response_class=HTMLResponse)

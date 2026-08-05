@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from hashlib import sha1
 from pathlib import PureWindowsPath
+import re
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -28,7 +30,19 @@ class FolderEntry:
     cd: bool = False
     cover_path: str | None = None
     cover_source_url: str | None = None
+    embedded_cover_path: str | None = None
+    embedded_cover_source: str | None = None
     has_detected_cover: bool = False
+    target_directory: str | None = None
+    track_paths: list[str] = field(default_factory=list)
+
+    @property
+    def has_cover(self) -> bool:
+        return bool(self.embedded_cover_path or self.cover_path or self.has_detected_cover)
+
+    @property
+    def dom_id(self) -> str:
+        return f'entry-{sha1(self.path_key.encode("utf-8")).hexdigest()[:12]}'
 
 
 @dataclass(slots=True)
@@ -37,6 +51,16 @@ class FolderGroup:
     audio_files: int = 0
     entries: dict[str, FolderEntry] = field(default_factory=dict)
     cover_episode_id: int | None = None
+
+
+@dataclass(slots=True)
+class FolderSummary:
+    entries: int
+    with_cover: int
+    missing_cover: int
+    mc: int
+    lp: int
+    cd: int
 
 
 def _relative_parts(path_text: str) -> tuple[str, tuple[str, ...]] | None:
@@ -77,20 +101,42 @@ def folder_series_overview(db: Session, query: str = '') -> list[FolderSeries]:
 def folder_series_detail(db: Session, series_name: str) -> list[FolderGroup]:
     grouped: dict[str, FolderGroup] = {}
     statuses = {item.path_key: item for item in db.scalars(select(FolderMediaStatus))}
-    for path_text, episode_id, episode_cover, _, _ in _track_rows(db):
+    rows = []
+    for row in _track_rows(db):
+        parsed = _relative_parts(row[0])
+        if parsed and parsed[0].casefold() == series_name.casefold():
+            rows.append((row, parsed))
+    split_direct_folders = {
+        relative[0].casefold() for (row, (_, relative)) in rows
+        if len(relative) == 2
+        and re.match(r'^\d{1,4}[ab]\s+.+$', PureWindowsPath(row[0]).stem, re.I)
+    }
+    for (path_text, episode_id, episode_cover, _, _), parsed in rows:
         parsed = _relative_parts(path_text)
-        if not parsed or parsed[0].casefold() != series_name.casefold():
-            continue
         root_name, relative = parsed
+        side_match = None
         if len(relative) == 1:
             group_name = 'Dateien direkt im Serienordner'
             entry_name = PureWindowsPath(relative[0]).stem
             path_key = str(PureWindowsPath(root_name, relative[0])).casefold()
+            target_directory = str(PureWindowsPath(path_text).parent)
         else:
             group_name = relative[0]
-            entry_name = relative[1] if len(relative) > 2 else group_name
-            path_parts = relative[:2] if len(relative) > 2 else relative[:1]
-            path_key = str(PureWindowsPath(root_name, *path_parts)).casefold()
+            side_match = (re.match(r'^(\d{1,4})(?:[ab])?\s+(.+)$',
+                                   PureWindowsPath(path_text).stem, re.I)
+                          if len(relative) == 2
+                          and group_name.casefold() in split_direct_folders else None)
+            if side_match:
+                release_number = side_match.group(1).zfill(2)
+                part_title = side_match.group(2).strip()
+                entry_name = f'Folge {release_number} · {part_title}'
+                path_key = str(PureWindowsPath(
+                    root_name, group_name, f'folge {release_number}')).casefold()
+            else:
+                entry_name = relative[1] if len(relative) > 2 else group_name
+                path_parts = relative[:2] if len(relative) > 2 else relative[:1]
+                path_key = str(PureWindowsPath(root_name, *path_parts)).casefold()
+            target_directory = str(PureWindowsPath(path_text).parent)
         group = grouped.setdefault(group_name.casefold(), FolderGroup(name=group_name))
         group.audio_files += 1
         if group.cover_episode_id is None or episode_cover:
@@ -104,10 +150,18 @@ def folder_series_detail(db: Session, series_name: str) -> list[FolderGroup]:
                 cd=bool(status and status.cd),
                 cover_path=status.cover_path if status else None,
                 cover_source_url=status.cover_source_url if status else None,
+                embedded_cover_path=status.embedded_cover_path if status else None,
+                embedded_cover_source=status.embedded_cover_source if status else None,
                 has_detected_cover=bool(episode_cover),
+                target_directory=target_directory,
             )
             group.entries[path_key] = entry
+        elif side_match:
+            part_title = side_match.group(2).strip()
+            if part_title.casefold() not in entry.name.casefold():
+                entry.name += f' / {part_title}'
         entry.audio_files += 1
+        entry.track_paths.append(path_text)
         if episode_cover:
             entry.cover_episode_id = episode_id
             entry.has_detected_cover = True
@@ -117,3 +171,45 @@ def folder_series_detail(db: Session, series_name: str) -> list[FolderGroup]:
 def find_folder_entry(db: Session, series_name: str, path_key: str) -> FolderEntry | None:
     return next((entry for group in folder_series_detail(db, series_name)
                  for entry in group.entries.values() if entry.path_key == path_key), None)
+
+
+def summarize_folder_groups(groups: list[FolderGroup]) -> FolderSummary:
+    entries = [entry for group in groups for entry in group.entries.values()]
+    with_cover = sum(entry.has_cover for entry in entries)
+    return FolderSummary(
+        entries=len(entries), with_cover=with_cover,
+        missing_cover=len(entries) - with_cover,
+        mc=sum(entry.mc for entry in entries), lp=sum(entry.lp for entry in entries),
+        cd=sum(entry.cd for entry in entries),
+    )
+
+
+def filter_folder_groups(groups: list[FolderGroup], query: str = '', cover: str = '',
+                         medium: str = '') -> list[FolderGroup]:
+    term = query.strip().casefold()
+    filtered: list[FolderGroup] = []
+    for group in groups:
+        group_matches = bool(term and term in group.name.casefold())
+        entries = {}
+        for key, entry in group.entries.items():
+            if term and not group_matches and term not in entry.name.casefold():
+                continue
+            if cover == 'missing' and entry.has_cover:
+                continue
+            if cover == 'present' and not entry.has_cover:
+                continue
+            if medium in {'mc', 'lp', 'cd'} and not getattr(entry, medium):
+                continue
+            if medium.startswith('missing_'):
+                missing_medium = medium.removeprefix('missing_')
+                if missing_medium in {'mc', 'lp', 'cd'} and getattr(entry, missing_medium):
+                    continue
+            entries[key] = entry
+        if entries:
+            filtered.append(FolderGroup(
+                name=group.name,
+                audio_files=sum(entry.audio_files for entry in entries.values()),
+                entries=entries,
+                cover_episode_id=group.cover_episode_id,
+            ))
+    return filtered

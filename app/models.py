@@ -175,5 +175,7 @@ class FolderMediaStatus(Base):
     cd: Mapped[bool] = mapped_column(Boolean, default=False)
     cover_path: Mapped[str | None] = mapped_column(Text, nullable=True)
     cover_source_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    embedded_cover_path: Mapped[str | None] = mapped_column(Text, nullable=True)
+    embedded_cover_source: Mapped[str | None] = mapped_column(Text, nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow,
                                                   onupdate=datetime.utcnow)
