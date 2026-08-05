@@ -391,7 +391,8 @@ def _safe_private_cover(path_text: str | None, cache_root: Path | None) -> Path 
         if resolved.suffix.casefold() not in {'.jpg', '.jpeg', '.png', '.webp'}:
             return None
         if resolved != root and root not in resolved.parents:
-            resolved = (root / candidate.name).resolve()
+            legacy_name = PureWindowsPath(path_text).name
+            resolved = (root / legacy_name).resolve()
             if root not in resolved.parents:
                 return None
         return resolved if resolved.is_file() else None

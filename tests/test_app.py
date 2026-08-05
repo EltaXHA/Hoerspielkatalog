@@ -126,6 +126,20 @@ def test_manual_folder_cover_has_priority_over_embedded_cover(monkeypatch, tmp_p
                 db.commit()
 
 
+def test_private_cover_migrates_legacy_windows_cache_path(tmp_path):
+    from app.main import _safe_private_cover
+
+    cache = tmp_path / 'private_covers'
+    cache.mkdir()
+    expected = cache / 'abc123.jpg'
+    expected.write_bytes(b'cover')
+
+    result = _safe_private_cover(
+        r'H:\Projekte\Hoerspielarchiv\private_covers\abc123.jpg', cache)
+
+    assert result == expected.resolve()
+
+
 def test_folder_media_status_can_be_saved_without_changing_catalog_media():
     with TestClient(app) as client:
         with SessionLocal() as db:
