@@ -5,7 +5,7 @@
 <section class="series-head"><img class="large-cover" src="/series/{{ series.id }}/cover" alt="Cover {{ series.name }}"><div><h1>{{ series.name }}</h1><p>{{ series.publisher or 'Verlag unbekannt' }}{% if series.year_text %} · {{ series.year_text }}{% endif %}</p><strong>{{ episodes|length }} Folgen / Veröffentlichungen</strong></div></section>
 {% if request.query_params.get('merge_error') %}<div class="notice warning">Zum Zusammenfassen müssen mindestens zwei Veröffentlichungen markiert werden.</div>{% endif %}
 <form method="post" action="/series/{{ series.id }}/merge">
-<section class="merge-bar"><strong>Sonderfälle manuell zusammenfassen</strong><label>Folge <input name="number" placeholder="z. B. 001"></label><label>Gemeinsamer Titel <input name="title" placeholder="z. B. Folge 1"></label><button type="submit">Markierte zusammenfassen</button></section>
+<details class="merge-tools"><summary>Sonderfälle manuell zusammenfassen</summary><section class="merge-bar"><p>Markiere unten mindestens zwei Einträge, wenn sie eindeutig zu derselben Folge gehören.</p><label>Folge <input name="number" placeholder="z. B. 001"></label><label>Gemeinsamer Titel <input name="title" placeholder="z. B. Folge 1"></label><button type="submit">Markierte zusammenfassen</button></section></details>
 <section class="episode-list">
 {% for episode in episodes %}
 <article class="episode-card" id="episode-{{ episode.id }}">

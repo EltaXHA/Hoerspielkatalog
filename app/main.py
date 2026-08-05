@@ -223,9 +223,22 @@ def save_medium(
 
 
 @app.get('/review', response_class=HTMLResponse)
-def review_page(request: Request, db: Session = Depends(get_db)):
-    episodes = db.scalars(select(Episode).where(Episode.recognition_status == 'review').options(selectinload(Episode.series), selectinload(Episode.tracks)).order_by(Episode.series_id, Episode.detected_title)).all()
-    return templates.TemplateResponse(request, 'review.html', {'episodes': episodes})
+def review_page(request: Request, q: str = '', page: int = 1,
+                db: Session = Depends(get_db)):
+    query = select(Episode).join(Series).where(Episode.recognition_status == 'review')
+    if q.strip():
+        term = f'%{q.strip()}%'
+        query = query.where(or_(Series.name.ilike(term), Episode.detected_title.ilike(term)))
+    total = db.scalar(select(func.count()).select_from(query.subquery())) or 0
+    pages = max(1, (total + 99) // 100)
+    page = min(max(1, page), pages)
+    episodes = db.scalars(query.options(
+        selectinload(Episode.series), selectinload(Episode.tracks))
+        .order_by(Series.name.collate('NOCASE'), Episode.detected_title.collate('NOCASE'))
+        .offset((page - 1) * 100).limit(100)).all()
+    return templates.TemplateResponse(request, 'review.html', {
+        'episodes': episodes, 'q': q, 'page': page, 'pages': pages, 'total': total,
+    })
 
 
 @app.get('/series/{series_id}/cover')
@@ -333,6 +346,7 @@ def reanalysis_page(request: Request, q: str = '', db: Session = Depends(get_db)
     return templates.TemplateResponse(request, 'reanalysis.html', {
         'summaries': summaries, 'q': q,
         'processed': request.query_params.get('processed'),
+        'updated': request.query_params.get('updated'),
         'backup': request.query_params.get('backup'),
         'renamed': request.query_params.get('renamed'),
     })
@@ -346,6 +360,7 @@ def apply_reanalysis(series_id: int = Form(...), db: Session = Depends(get_db)):
         return HTMLResponse('Keine sichere Neuanalyse für diese Serie gefunden.', status_code=404)
     backup_path = create_database_backup('vor-bestands-neuanalyse')
     processed = 0
+    updated = 0
     try:
         for proposal in [*summary.safe_proposals, *summary.edition_proposals]:
             episodes = list(db.scalars(select(Episode).where(
@@ -357,13 +372,22 @@ def apply_reanalysis(series_id: int = Form(...), db: Session = Depends(get_db)):
             _merge_episode_group(db, episodes, proposal.episode_number or '',
                                  proposal.episode_title)
             processed += 1
+        for proposal in summary.metadata_proposals:
+            episode = db.get(Episode, proposal.episode_id)
+            if episode is None or episode.manual_number or episode.manual_title:
+                continue
+            episode.episode_number = proposal.episode_number
+            episode.detected_title = proposal.episode_title
+            episode.confidence = proposal.confidence
+            episode.recognition_status = 'recognized'
+            updated += 1
         db.commit()
     except Exception:
         db.rollback()
         raise
     backup_name = backup_path.name if backup_path else 'Testdatenbank'
     return RedirectResponse(
-        f'/reanalysis?processed={processed}&backup={backup_name}', status_code=303)
+        f'/reanalysis?processed={processed}&updated={updated}&backup={backup_name}', status_code=303)
 
 
 @app.post('/series/{series_id}/rename')

@@ -17,6 +17,13 @@ def test_dashboard_is_runnable():
     assert "Hörspielarchiv" in response.text
 
 
+def test_review_page_is_paginated_and_filterable():
+    with TestClient(app) as client:
+        response = client.get('/review', params={'q': 'kein-solcher-review-eintrag'})
+    assert response.status_code == 200
+    assert '0 Einträge zu prüfen' in response.text
+
+
 def test_search_and_statistics_pages_are_available():
     with TestClient(app) as client:
         search = client.get('/search', params={'q': 'nicht-vorhandener-testbegriff'})
@@ -72,6 +79,33 @@ def test_series_can_be_renamed_from_reanalysis():
         assert response.headers['location'] == '/reanalysis?renamed=1'
     with SessionLocal() as db:
         assert db.get(Series, series_id).name == 'Captain Rename Test'
+
+
+def test_reanalysis_applies_safe_single_episode_metadata_update():
+    with TestClient(app) as client:
+        with SessionLocal() as db:
+            series = Series(name='Metadata-Refresh-Web-Test')
+            db.add(series)
+            db.flush()
+            episode = Episode(series_id=series.id, source_key='metadata-refresh',
+                              detected_title='Testserie - 07 Der neue Titel',
+                              recognition_status='review', confidence=25)
+            db.add(episode)
+            db.flush()
+            db.add(Track(episode_id=episode.id,
+                         original_path=r'Z:\Metadata-Refresh-Web-Test\Testserie - 07 Der neue Titel.mp3',
+                         filename='Testserie - 07 Der neue Titel.mp3', extension='mp3'))
+            db.commit()
+            series_id, episode_id = series.id, episode.id
+        response = client.post('/reanalysis/apply', data={'series_id': series_id},
+                               follow_redirects=False)
+        assert response.status_code == 303
+        assert 'updated=1' in response.headers['location']
+    with SessionLocal() as db:
+        refreshed = db.get(Episode, episode_id)
+        assert refreshed.episode_number == '007'
+        assert refreshed.detected_title == 'Der neue Titel'
+        assert refreshed.recognition_status == 'recognized'
 
 
 def test_openapi_is_available():

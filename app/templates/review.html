@@ -1,6 +1,9 @@
 {% extends "base.html" %}
 {% block title %}Zuordnung prüfen – Hörspielkatalog{% endblock %}
 {% block content %}
-<a class="back" href="/">← Zur Serienübersicht</a><h1>Unsichere Zuordnungen</h1><p>Diese Einträge konnten nicht zuverlässig als Folge erkannt werden. Öffne die Serie, um Titel zu korrigieren oder mehrere Einträge zusammenzufassen.</p>
-<section class="review-list">{% for episode in episodes %}<a class="review-row" href="/series/{{ episode.series_id }}#episode-{{ episode.id }}"><strong>{{ episode.series.name }}</strong><span>{{ episode.display_number or '–' }} · {{ episode.display_title }}</span><small>{{ episode.tracks|length }} Datei(en) · {{ episode.confidence }}%</small></a>{% else %}<div class="empty"><h2>Keine unsicheren Einträge</h2></div>{% endfor %}</section>
+<a class="back" href="/">← Zur Serienübersicht</a><h1>Unsichere Zuordnungen</h1><p>Diese Einträge konnten nicht zuverlässig als Folge erkannt werden. Öffne einen Eintrag, um Nummer und Titel zu korrigieren.</p>
+<form class="duplicate-filter" method="get"><input name="q" value="{{ q }}" placeholder="Serie oder Titel filtern"><button type="submit">Filtern</button>{% if q %}<a class="button secondary" href="/review">Filter entfernen</a>{% endif %}</form>
+<div class="result-head"><h2>{{ total }} Einträge zu prüfen</h2>{% if pages > 1 %}<span>Seite {{ page }} von {{ pages }}</span>{% endif %}</div>
+<section class="review-list">{% for episode in episodes %}<a class="review-row" href="/episodes/{{ episode.id }}"><strong>{{ episode.series.name }}</strong><span>{{ episode.display_number or '–' }} · {{ episode.display_title }}</span><small>{{ episode.tracks|length }} Datei(en) · {{ episode.confidence }}%</small></a>{% else %}<div class="empty"><h2>Keine unsicheren Einträge</h2></div>{% endfor %}</section>
+{% if pages > 1 %}<nav class="pagination">{% if page > 1 %}<a class="button secondary" href="/review?q={{ q }}&page={{ page - 1 }}">← Vorherige Seite</a>{% endif %}{% if page < pages %}<a class="button secondary" href="/review?q={{ q }}&page={{ page + 1 }}">Nächste Seite →</a>{% endif %}</nav>{% endif %}
 {% endblock %}

@@ -17,6 +17,14 @@ def test_single_file_is_episode():
     assert item.episode_key.startswith("file:")
 
 
+def test_series_prefix_number_and_space_is_recognized():
+    item = parse_audio_path(r"Z:\Asterix Karussell\Asterix - 01  der Gallier.mp3")
+    assert item is not None
+    assert item.episode_number == "001"
+    assert item.episode_title == "der Gallier"
+    assert item.recognition_status == "recognized"
+
+
 def test_generic_tracks_are_grouped_by_parent_folder():
     first = parse_audio_path(r"Z:\Batman\Batman - Folge 01 - No Man's Land\01 - Niemandsland\Track 01.mp3")
     second = parse_audio_path(r"Z:\Batman\Batman - Folge 01 - No Man's Land\01 - Niemandsland\Track 02.mp3")

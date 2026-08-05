@@ -91,3 +91,23 @@ def test_same_number_with_different_ab_titles_is_not_an_edition_match():
     ])
     db.commit()
     assert analyze_existing_collection(db) == []
+
+
+def test_reanalysis_proposes_safe_metadata_refresh_for_single_episode():
+    db = make_db()
+    series = Series(name="Asterix Karussell")
+    db.add(series)
+    db.flush()
+    episode = Episode(series_id=series.id, source_key="asterix-review",
+                      detected_title="Asterix - 01 der Gallier",
+                      recognition_status="review", confidence=25)
+    db.add(episode)
+    db.flush()
+    add_track(db, episode, r"Z:\Asterix Karussell\Asterix - 01 der Gallier.mp3")
+    db.commit()
+    summary = analyze_existing_collection(db)[0]
+    assert summary.automatic_groups == 0
+    assert summary.metadata_updates == 1
+    proposal = summary.metadata_proposals[0]
+    assert proposal.episode_number == "001"
+    assert proposal.episode_title == "der Gallier"

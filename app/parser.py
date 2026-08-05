@@ -75,6 +75,7 @@ def _episode_and_title(stem: str) -> tuple[str | None, str, int]:
         re.compile(r'^.*?\s+(\d{1,4})\s*[-_.:]\s*(.+)$', re.I),
         re.compile(r'^(?:folge\s*)?(\d{1,4})\s*[-_.:]\s*(.+)$', re.I),
         re.compile(r'^(.+?)\s*[-_.:]\s*(?:folge\s*)?(\d{1,4})\s*[-_.:]\s*(.+)$', re.I),
+        re.compile(r'^.+?\s*[-_.:]\s*(\d{1,4})\s+(.+)$', re.I),
         re.compile(r'^(\d{1,4})\s+(.+)$', re.I),
     ]
     for index, pattern in enumerate(patterns):
@@ -85,7 +86,7 @@ def _episode_and_title(stem: str) -> tuple[str | None, str, int]:
             number, title = match.group(2), match.group(3)
         else:
             number, title = match.group(1), match.group(2)
-        return number.zfill(3), title.strip(' -_.'), 85 if index < 3 else 70
+        return number.zfill(3), title.strip(' -_.'), 85 if index < 4 else 70
     return None, stem.strip() or 'Unbekannte Folge', 25
 
 

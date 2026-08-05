@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from .duplicate_repair import MergeProposal, analyze_duplicate_tracks
 from .models import Episode, Track
+from .parser import parse_audio_path
 
 
 @dataclass(slots=True)
@@ -25,16 +26,29 @@ class EditionProposal:
 
 
 @dataclass(slots=True)
+class MetadataProposal:
+    episode_id: int
+    episode_number: str | None
+    episode_title: str
+    confidence: int
+
+
+@dataclass(slots=True)
 class SeriesReanalysis:
     series_id: int
     series_name: str
     safe_proposals: list[MergeProposal]
     edition_proposals: list[EditionProposal]
+    metadata_proposals: list[MetadataProposal]
     blocked_proposals: int
 
     @property
     def automatic_groups(self) -> int:
         return len(self.safe_proposals) + len(self.edition_proposals)
+
+    @property
+    def metadata_updates(self) -> int:
+        return len(self.metadata_proposals)
 
     @property
     def affected_entries(self) -> int:
@@ -112,19 +126,57 @@ def analyze_existing_collection(db: Session) -> list[SeriesReanalysis]:
             similarity=similarity,
         ))
 
+    edition_involved = {
+        episode_id for proposals in editions.values()
+        for proposal in proposals for episode_id in proposal.episode_ids
+    }
+    paths_by_episode: dict[int, list[str]] = {}
+    for episode_id, original_path in db.execute(select(Track.episode_id, Track.original_path)):
+        paths_by_episode.setdefault(episode_id, []).append(original_path)
+    metadata: dict[int, list[MetadataProposal]] = {}
+    for episode in episodes:
+        if (episode.id in structurally_involved or episode.id in edition_involved
+                or episode.manual_number or episode.manual_title
+                or episode.recognition_status == 'corrected'):
+            continue
+        parsed_items = [parse_audio_path(path) for path in paths_by_episode.get(episode.id, [])]
+        if not parsed_items or any(item is None for item in parsed_items):
+            continue
+        keys = {item.episode_key for item in parsed_items}
+        identities = {(item.episode_number, item.episode_title) for item in parsed_items}
+        confidence = min(item.confidence for item in parsed_items)
+        if len(keys) != 1 or len(identities) != 1 or confidence < 70:
+            continue
+        number, title = next(iter(identities))
+        if (episode.episode_number, episode.detected_title,
+                episode.recognition_status, episode.confidence) == (
+                number, title, 'recognized', confidence):
+            continue
+        metadata.setdefault(episode.series_id, []).append(MetadataProposal(
+            episode_id=episode.id,
+            episode_number=number,
+            episode_title=title,
+            confidence=confidence,
+        ))
+
     summaries: list[SeriesReanalysis] = []
-    series_ids = set(structural) | set(editions)
+    series_ids = set(structural) | set(editions) | set(metadata)
     for series_id in series_ids:
         safe, blocked = structural.get(series_id, ([], 0))
         edition_proposals = editions.get(series_id, [])
-        if not safe and not edition_proposals:
+        metadata_proposals = metadata.get(series_id, [])
+        if not safe and not edition_proposals and not metadata_proposals:
             continue
-        series_name = (safe[0].series_name if safe else edition_proposals[0].series_name)
+        series_name = (safe[0].series_name if safe else
+                       edition_proposals[0].series_name if edition_proposals else
+                       next(episode.series.name for episode in episodes
+                            if episode.series_id == series_id))
         summaries.append(SeriesReanalysis(
             series_id=series_id,
             series_name=series_name,
             safe_proposals=safe,
             edition_proposals=edition_proposals,
+            metadata_proposals=metadata_proposals,
             blocked_proposals=blocked,
         ))
     summaries.sort(key=lambda item: (-item.affected_entries, item.series_name.casefold()))
