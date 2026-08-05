@@ -51,6 +51,27 @@ allgemeine, übertragbare Vorlage erhalten.
 - Diese privaten Verzeichnisse und die SQLite-Datenbank werden nicht in Git aufgenommen.
 - Port 8000 nicht im Router ins Internet weiterleiten. Für externen Zugriff wird später Tailscale verwendet.
 
+## Sicherer Handy-Zugriff mit Tailscale
+
+Für den Zugriff von unterwegs wird Tailscale direkt als Synology-Paket installiert. Der Container bleibt
+unverändert und Port 8000 wird **nicht** im Router freigegeben.
+
+1. Im DSM das **Paket-Zentrum** öffnen, nach **Tailscale** suchen und das offizielle Paket installieren.
+2. Tailscale öffnen, **Anmelden** wählen und die DiskStation mit dem eigenen Tailscale-Konto verbinden.
+3. Auf dem Smartphone die Tailscale-App aus dem App Store beziehungsweise Play Store installieren und
+   mit demselben Konto anmelden.
+4. In der Tailscale-Geräteliste die IP-Adresse der DiskStation ablesen. Sie beginnt üblicherweise mit
+   `100.`.
+5. Im Browser des Smartphones `http://TAILSCALE-IP:8000` öffnen, beispielsweise
+   `http://100.80.40.20:8000`.
+6. Optional die geöffnete Seite über die Browserfunktion **Zum Home-Bildschirm** ablegen. Sie verhält sich
+   dann im Alltag beinahe wie eine App.
+
+Für diesen eingehenden Zugriff auf das Hörspielarchiv ist unter DSM 7 keine zusätzliche TUN-Aufgabe
+erforderlich. Falls die Synology-Firewall aktiv ist, muss TCP-Port 8000 für das Tailscale-Netz
+`100.64.0.0/10` zugelassen werden. Die Freigabe darf nicht als Router-Portweiterleitung eingerichtet
+werden.
+
 ## Sicherung
 
 Für eine vollständige Sicherung genügen:
