@@ -360,6 +360,39 @@ def save_folder_media_bulk(name: str = Form(...), path_keys: list[str] = Form(..
     return RedirectResponse(f'/folders/series?{parameters}', status_code=303)
 
 
+@app.post('/folders/media/range')
+def save_folder_media_range(name: str = Form(...), episode_from: int = Form(...),
+                            episode_to: int = Form(...),
+                            mc: str | None = Form(None), lp: str | None = Form(None),
+                            cd: str | None = Form(None), db: Session = Depends(get_db)):
+    if episode_from < 0 or episode_to < episode_from or episode_to > 9999:
+        return HTMLResponse('Bitte einen gültigen Folgenbereich eingeben.', status_code=400)
+    selected_media = {'mc': mc is not None, 'lp': lp is not None, 'cd': cd is not None}
+    if not any(selected_media.values()):
+        return HTMLResponse('Bitte mindestens ein Medium auswählen.', status_code=400)
+    entries = [
+        entry for group in folder_series_detail(db, name)
+        for entry in group.entries.values()
+        if entry.episode_number and entry.episode_number.strip().isdigit()
+        and episode_from <= int(entry.episode_number) <= episode_to
+    ]
+    if not entries:
+        return HTMLResponse('Keine Folgen in diesem Nummernbereich gefunden.', status_code=404)
+    for entry in entries:
+        status = db.get(FolderMediaStatus, entry.path_key)
+        if status is None:
+            status = FolderMediaStatus(path_key=entry.path_key)
+            db.add(status)
+        for medium_name, selected in selected_media.items():
+            if selected:
+                setattr(status, medium_name, True)
+    db.commit()
+    parameters = urlencode({
+        'name': name, 'saved': 'range', 'updated': len(entries),
+    })
+    return RedirectResponse(f'/folders/series?{parameters}', status_code=303)
+
+
 @app.get('/folders/cover-search', response_class=HTMLResponse)
 def folder_cover_search(name: str, path_key: str, request: Request, q: str = '',
                         db: Session = Depends(get_db)):

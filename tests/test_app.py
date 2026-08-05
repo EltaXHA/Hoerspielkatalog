@@ -282,6 +282,52 @@ def test_folder_media_can_be_added_to_all_displayed_entries_at_once():
         db.commit()
 
 
+def test_folder_media_can_be_added_for_episode_number_range():
+    with TestClient(app) as client:
+        with SessionLocal() as db:
+            series = Series(name='Folder-Range-Media-Web-Test')
+            db.add(series)
+            db.flush()
+            series_id = series.id
+            keys = []
+            for index in range(1, 5):
+                episode = Episode(
+                    series_id=series.id, source_key=f'range-{index}',
+                    episode_number=f'{index:03d}', detected_title=f'Folge {index}',
+                    confidence=90,
+                )
+                db.add(episode)
+                db.flush()
+                filename = f'Serie {index:03d} - Test.mp3'
+                db.add(Track(
+                    episode_id=episode.id,
+                    original_path=rf'Z:\Folder-Range-Media-Web-Test\{filename}',
+                    filename=filename, extension='mp3',
+                ))
+                keys.append(rf'folder-range-media-web-test\{filename}'.casefold())
+            db.commit()
+        page = client.get('/folders/series', params={
+            'name': 'Folder-Range-Media-Web-Test',
+        })
+        assert 'Folgenbereich gemeinsam markieren' in page.text
+        response = client.post('/folders/media/range', data={
+            'name': 'Folder-Range-Media-Web-Test',
+            'episode_from': '1', 'episode_to': '3', 'mc': 'on',
+        }, follow_redirects=False)
+        assert response.status_code == 303
+        assert 'saved=range' in response.headers['location']
+        assert 'updated=3' in response.headers['location']
+    with SessionLocal() as db:
+        statuses = [db.get(FolderMediaStatus, key) for key in keys]
+        assert all(status and status.mc for status in statuses[:3])
+        assert statuses[3] is None
+        for status in statuses:
+            if status:
+                db.delete(status)
+        db.delete(db.get(Series, series_id))
+        db.commit()
+
+
 def test_review_page_is_paginated_and_filterable():
     with TestClient(app) as client:
         response = client.get('/review', params={'q': 'kein-solcher-review-eintrag'})

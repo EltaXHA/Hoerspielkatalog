@@ -23,6 +23,7 @@ class FolderSeries:
 class FolderEntry:
     name: str
     path_key: str
+    episode_number: str | None = None
     audio_files: int = 0
     cover_episode_id: int | None = None
     mc: bool = False
@@ -74,6 +75,7 @@ def _relative_parts(path_text: str) -> tuple[str, tuple[str, ...]] | None:
 def _track_rows(db: Session):
     return db.execute(
         select(Track.original_path, Episode.id, Episode.cover_path,
+               Episode.manual_number, Episode.episode_number,
                Series.id, Series.cover_path)
         .join(Episode, Episode.id == Track.episode_id)
         .join(Series, Series.id == Episode.series_id)
@@ -82,7 +84,7 @@ def _track_rows(db: Session):
 
 def folder_series_overview(db: Session, query: str = '') -> list[FolderSeries]:
     grouped: dict[str, FolderSeries] = {}
-    for path_text, _, _, series_id, series_cover in _track_rows(db):
+    for path_text, _, _, _, _, series_id, series_cover in _track_rows(db):
         parsed = _relative_parts(path_text)
         if not parsed:
             continue
@@ -111,7 +113,8 @@ def folder_series_detail(db: Session, series_name: str) -> list[FolderGroup]:
         if len(relative) == 2
         and re.match(r'^\d{1,4}[ab]\s+.+$', PureWindowsPath(row[0]).stem, re.I)
     }
-    for (path_text, episode_id, episode_cover, _, _), parsed in rows:
+    for (path_text, episode_id, episode_cover, manual_number, detected_number,
+         _, _), parsed in rows:
         parsed = _relative_parts(path_text)
         root_name, relative = parsed
         side_match = None
@@ -145,7 +148,9 @@ def folder_series_detail(db: Session, series_name: str) -> list[FolderGroup]:
         if entry is None:
             status = statuses.get(path_key)
             entry = FolderEntry(
-                name=entry_name, path_key=path_key, cover_episode_id=episode_id,
+                name=entry_name, path_key=path_key,
+                episode_number=manual_number or detected_number,
+                cover_episode_id=episode_id,
                 mc=bool(status and status.mc), lp=bool(status and status.lp),
                 cd=bool(status and status.cd),
                 cover_path=status.cover_path if status else None,
@@ -160,6 +165,8 @@ def folder_series_detail(db: Session, series_name: str) -> list[FolderGroup]:
             part_title = side_match.group(2).strip()
             if part_title.casefold() not in entry.name.casefold():
                 entry.name += f' / {part_title}'
+        if entry.episode_number is None:
+            entry.episode_number = manual_number or detected_number
         entry.audio_files += 1
         entry.track_paths.append(path_text)
         if episode_cover:

@@ -3,7 +3,7 @@
 {% block content %}
 {% if id3_covers is not none %}<div class="notice">{{ id3_covers }} individuelle ID3-Cover gefunden und hinterlegt.</div>{% endif %}
 <a class="back" href="/">← Zur Ordnerübersicht</a>
-{% if saved == 'cover' %}<div class="notice">Das ausgewählte Cover wurde im Hörspielordner gespeichert.</div>{% elif saved == 'bulk' %}<div class="notice">Medienstatus für {{ updated }} angezeigte Hörspiele gespeichert.</div>{% elif saved %}<div class="notice compact-notice">Medienstatus gespeichert.</div>{% endif %}
+{% if saved == 'cover' %}<div class="notice">Das ausgewählte Cover wurde im Hörspielordner gespeichert.</div>{% elif saved in ['bulk', 'range'] %}<div class="notice">Medienstatus für {{ updated }} Hörspiele gespeichert.</div>{% elif saved %}<div class="notice compact-notice">Medienstatus gespeichert.</div>{% endif %}
 <section class="hero folder-hero"><div><p class="eyebrow">Serienordner</p><h1>{{ series_name }}</h1><p>{{ summary.entries }} Hörspiele · {{ audio_files }} Audiodateien. Die Anzeige folgt ausschließlich den vorhandenen Ordnerpfaden.</p></div><span class="folder-hero-icon">📁</span></section>
 
 <form class="id3-cover-action" method="post" action="/folders/embedded-covers" onsubmit="return confirm('Jetzt alle MP3-Dateien dieser Serie nach eingebetteten Covern durchsuchen? Die Audiodateien werden nicht verändert.')">
@@ -37,6 +37,14 @@
   <input type="hidden" name="name" value="{{ series_name }}"><input type="hidden" name="return_q" value="{{ q }}"><input type="hidden" name="return_cover" value="{{ cover_filter }}"><input type="hidden" name="return_medium" value="{{ medium_filter }}">
   <label><input type="checkbox" name="mc"> MC</label><label><input type="checkbox" name="lp"> LP</label><label><input type="checkbox" name="cd"> CD</label><button type="submit">Für alle speichern</button>
 </form>{% endif %}
+<form class="range-media" method="post" action="/folders/media/range" onsubmit="return confirm('Den ausgewählten Folgenbereich wirklich gemeinsam als vorhanden markieren?')">
+  <input type="hidden" name="name" value="{{ series_name }}">
+  <div><strong>Folgenbereich gemeinsam markieren</strong><small>Andere Folgen und vorhandene Medienangaben bleiben unverändert.</small></div>
+  <label>Von Folge<input type="number" name="episode_from" min="0" max="9999" value="1" required></label>
+  <label>Bis Folge<input type="number" name="episode_to" min="0" max="9999" value="{{ summary.entries }}" required></label>
+  <label><input type="checkbox" name="mc"> MC</label><label><input type="checkbox" name="lp"> LP</label><label><input type="checkbox" name="cd"> CD</label>
+  <button type="submit">Bereich speichern</button>
+</form>
 <section class="folder-list">
 {% for group in groups %}
 <details class="folder-group"{% if open_group == group.name or q or cover_filter or medium_filter %} open{% endif %}>
