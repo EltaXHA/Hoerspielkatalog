@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from .folder_browser import folder_series_detail
 from .models import FolderMediaStatus
+from .settings import get_collection_root, resolve_collection_path
 
 
 MAX_COVER_BYTES = 10 * 1024 * 1024
@@ -48,14 +49,15 @@ def read_embedded_cover(audio_path: Path) -> EmbeddedCover | None:
 def refresh_embedded_covers(db: Session, series_name: str, cache_dir: Path) -> int:
     """Extract one suitable ID3 cover per visible folder entry into the private cache."""
     cache_dir.mkdir(parents=True, exist_ok=True)
+    collection_root = get_collection_root(db)
     found = 0
     for group in folder_series_detail(db, series_name):
         for entry in group.entries.values():
             selected = None
             source_path = None
             for path_text in entry.track_paths:
-                path = Path(path_text)
-                if path.suffix.casefold() != '.mp3':
+                path = resolve_collection_path(path_text, collection_root)
+                if path is None or path.suffix.casefold() != '.mp3':
                     continue
                 selected = read_embedded_cover(path)
                 if selected:

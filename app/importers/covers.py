@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from ..models import Episode, Series
 from ..parser import _metadata_from_series_folder, cover_name_rank
+from ..settings import resolve_collection_path
 
 
 def _best_cover(directory: Path, cache: dict[str, Path | None]) -> Path | None:
@@ -23,12 +24,15 @@ def _best_cover(directory: Path, cache: dict[str, Path | None]) -> Path | None:
     return cache[key]
 
 
-def _episode_cover(episode: Episode, series_dir: Path,
+def _episode_cover(episode: Episode, series_dir: Path, collection_root: str,
                    cache: dict[str, Path | None]) -> Path | None:
     choices: list[tuple[int, Path]] = []
     series_key = str(series_dir).casefold()
     for track in episode.tracks:
-        directory = Path(track.original_path).parent
+        resolved = resolve_collection_path(track.original_path, collection_root)
+        if resolved is None:
+            continue
+        directory = resolved.parent
         distance = 0
         while str(directory).casefold().startswith(series_key):
             candidate = _best_cover(directory, cache)
@@ -65,7 +69,7 @@ def refresh_cover_paths(db: Session, collection_root: str = "Z:\\") -> int:
             series.cover_path = str(series_candidate)
             updated += 1
         for episode in series.episodes:
-            candidate = _episode_cover(episode, series_dir, cache)
+            candidate = _episode_cover(episode, series_dir, collection_root, cache)
             if candidate and episode.cover_path != str(candidate):
                 episode.cover_path = str(candidate)
                 updated += 1

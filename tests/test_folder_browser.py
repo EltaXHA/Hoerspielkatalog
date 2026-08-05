@@ -65,6 +65,8 @@ def test_folder_search_cover_and_media_filters_use_folder_status():
         'Folge 02 - Ende']
     assert [item.name for item in filter_folder_groups(groups, cover='missing')] == [
         'Folge 02 - Ende']
+    assert [item.name for item in filter_folder_groups(
+        groups, cover='individual_missing')] == ['Folge 02 - Ende']
     assert [item.name for item in filter_folder_groups(groups, medium='mc')] == [
         'Folge 01 - Start']
     assert [item.name for item in filter_folder_groups(groups, medium='missing_mc')] == [

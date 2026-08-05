@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from hashlib import sha256
+import os
 from pathlib import Path, PureWindowsPath
 from urllib.parse import quote, urlencode
 from uuid import UUID, uuid4
@@ -30,12 +32,16 @@ from .reanalysis import analyze_existing_collection
 from .online_covers import (download_discogs_cover, download_online_cover,
                             search_discogs_covers, search_online_covers)
 from .settings import (get_collection_root, is_within_collection,
-                       get_discogs_token, set_collection_root, set_discogs_token)
+                       get_discogs_token, resolve_collection_path,
+                       set_collection_root, set_discogs_token)
 from .series_variants import analyze_series_variants
 from .series_collections import analyze_series_collections
 
 BASE_DIR = Path(__file__).resolve().parent
-PRIVATE_COVER_DIR = BASE_DIR.parent / 'private_covers'
+PRIVATE_COVER_DIR = Path(os.getenv(
+    'HOERSPIELARCHIV_PRIVATE_COVER_DIR', BASE_DIR.parent / 'private_covers'))
+MANUAL_COVER_DIR = (Path(value) if (value := os.getenv(
+    'HOERSPIELARCHIV_MANUAL_COVER_DIR')) else None)
 MEDIA_TYPES = (('digital', 'Digital / MP3'), ('mc', 'MC'), ('lp', 'LP'), ('cd', 'CD'))
 PHYSICAL_MEDIA_TYPES = tuple(item for item in MEDIA_TYPES if item[0] != 'digital')
 RULE_TYPES = (('series_name', 'Serienname'), ('episode_title', 'Folgentitel'))
@@ -43,6 +49,11 @@ RULE_TYPES = (('series_name', 'Serienname'), ('episode_title', 'Folgentitel'))
 app = FastAPI(title='Hörspielarchiv', version='0.5.0')
 app.mount('/static', StaticFiles(directory=BASE_DIR / 'static'), name='static')
 templates = Jinja2Templates(directory=BASE_DIR / 'templates')
+
+
+@app.get('/health')
+def health():
+    return {'status': 'ok'}
 
 
 @app.on_event('startup')
@@ -93,12 +104,13 @@ def get_db():
 def _safe_local_cover(path_text: str | None, collection_root: str) -> Path | None:
     if not path_text:
         return None
-    candidate_windows = PureWindowsPath(path_text)
     if not is_within_collection(path_text, collection_root):
         return None
-    if candidate_windows.suffix.casefold() not in {'.jpg', '.jpeg', '.png', '.webp'}:
+    if PureWindowsPath(path_text).suffix.casefold() not in {'.jpg', '.jpeg', '.png', '.webp'}:
         return None
-    candidate = Path(path_text)
+    candidate = resolve_collection_path(path_text, collection_root)
+    if candidate is None:
+        return None
     try:
         return candidate if candidate.is_file() else None
     except OSError:
@@ -126,8 +138,10 @@ def _ensure_media_items(db: Session, episode: Episode) -> dict[str, MediaItem]:
 
 
 @app.get('/', response_class=HTMLResponse)
-def folder_dashboard(request: Request, q: str = '', db: Session = Depends(get_db)):
+def folder_dashboard(request: Request, q: str = '', physical: str = '',
+                     db: Session = Depends(get_db)):
     rows = folder_series_overview(db, q)
+    physical = physical if physical in {'mc', 'cd', 'lp'} else ''
     physical_stats = {
         'mc': db.scalar(select(func.count()).select_from(FolderMediaStatus).where(
             FolderMediaStatus.mc.is_(True))) or 0,
@@ -136,11 +150,21 @@ def folder_dashboard(request: Request, q: str = '', db: Session = Depends(get_db
         'lp': db.scalar(select(func.count()).select_from(FolderMediaStatus).where(
             FolderMediaStatus.lp.is_(True))) or 0,
     }
+    if physical:
+        medium_column = getattr(FolderMediaStatus, physical)
+        matching_roots = {
+            PureWindowsPath(path_key).parts[0].casefold()
+            for path_key in db.scalars(select(FolderMediaStatus.path_key).where(
+                medium_column.is_(True)))
+            if PureWindowsPath(path_key).parts
+        }
+        rows = [row for row in rows if row.name.casefold() in matching_roots]
     return templates.TemplateResponse(request, 'folders.html', {
         'rows': rows, 'q': q, 'collection_root': get_collection_root(db),
         'audio_files': sum(item.audio_files for item in rows),
         'cover_scan': cover_scan_job.status(),
         'physical_stats': physical_stats,
+        'physical_filter': physical,
     })
 
 
@@ -164,7 +188,7 @@ def folder_series_page(name: str, request: Request, q: str = '', cover: str = ''
     all_groups = folder_series_detail(db, name)
     if not all_groups:
         return HTMLResponse('Serienordner nicht gefunden', status_code=404)
-    cover = cover if cover in {'', 'missing', 'present'} else ''
+    cover = cover if cover in {'', 'missing', 'present', 'individual_missing'} else ''
     medium = medium if medium in {
         '', 'digital', 'mc', 'lp', 'cd', 'missing_mc', 'missing_lp', 'missing_cd'
     } else ''
@@ -307,19 +331,27 @@ def use_online_folder_cover(name: str = Form(...), path_key: str = Form(...),
         expected_source = f'https://musicbrainz.org/release/{safe_release_id}'
     else:
         return HTMLResponse('Unbekannte Coverquelle', status_code=400)
-    target = Path(entry.target_directory) if entry.target_directory else None
-    if target is None:
-        return HTMLResponse('Zielordner nicht gefunden', status_code=404)
-    if target.suffix.casefold() in {'.mp3', '.m4a', '.ogg', '.flac', '.wav'}:
-        target = target.parent
-    if not is_within_collection(str(target), get_collection_root(db)) or not target.is_dir():
-        return HTMLResponse('Zielordner nicht gefunden', status_code=404)
+    collection_root = get_collection_root(db)
+    if MANUAL_COVER_DIR:
+        target = MANUAL_COVER_DIR
+        target.mkdir(parents=True, exist_ok=True)
+    else:
+        target = (resolve_collection_path(entry.target_directory, collection_root)
+                  if entry.target_directory else None)
+        if target is None:
+            return HTMLResponse('Zielordner nicht gefunden', status_code=404)
+        if target.suffix.casefold() in {'.mp3', '.m4a', '.ogg', '.flac', '.wav'}:
+            target = target.parent
+        if not target.is_dir():
+            return HTMLResponse('Zielordner nicht gefunden', status_code=404)
     try:
         data = (download_discogs_cover(int(safe_release_id), token)
                 if provider == 'discogs' else download_online_cover(safe_release_id))
     except Exception:
         return HTMLResponse('Das ausgewählte Cover konnte nicht geladen werden.', status_code=502)
-    cover_path = target / f'cover-{provider}-{safe_release_id}.jpg'
+    prefix = (sha256(path_key.encode('utf-8')).hexdigest()[:16] + '-'
+              if MANUAL_COVER_DIR else 'cover-')
+    cover_path = target / f'{prefix}{provider}-{safe_release_id}.jpg'
     cover_path.write_bytes(data)
     status = db.get(FolderMediaStatus, path_key)
     if status is None:
@@ -335,18 +367,22 @@ def use_online_folder_cover(name: str = Form(...), path_key: str = Form(...),
 @app.get('/folders/cover')
 def folder_cover(path_key: str, db: Session = Depends(get_db)):
     status = db.get(FolderMediaStatus, path_key)
+    cover = _safe_private_cover(
+        status.cover_path if status and MANUAL_COVER_DIR else None, MANUAL_COVER_DIR)
+    if not cover:
+        cover = _safe_local_cover(
+            status.cover_path if status else None, get_collection_root(db))
+    if cover:
+        return FileResponse(cover)
     embedded = _safe_private_cover(
         status.embedded_cover_path if status else None, PRIVATE_COVER_DIR)
     if embedded:
         return FileResponse(embedded)
-    cover = _safe_local_cover(status.cover_path if status else None, get_collection_root(db))
-    if cover:
-        return FileResponse(cover)
     return HTMLResponse(status_code=404)
 
 
-def _safe_private_cover(path_text: str | None, cache_root: Path) -> Path | None:
-    if not path_text:
+def _safe_private_cover(path_text: str | None, cache_root: Path | None) -> Path | None:
+    if not path_text or cache_root is None:
         return None
     candidate = Path(path_text)
     try:
@@ -355,7 +391,9 @@ def _safe_private_cover(path_text: str | None, cache_root: Path) -> Path | None:
         if resolved.suffix.casefold() not in {'.jpg', '.jpeg', '.png', '.webp'}:
             return None
         if resolved != root and root not in resolved.parents:
-            return None
+            resolved = (root / candidate.name).resolve()
+            if root not in resolved.parents:
+                return None
         return resolved if resolved.is_file() else None
     except OSError:
         return None

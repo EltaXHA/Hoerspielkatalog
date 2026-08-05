@@ -21,6 +21,13 @@ def test_dashboard_is_runnable():
     assert catalog.status_code == 200
 
 
+def test_health_endpoint_is_lightweight_and_available():
+    with TestClient(app) as client:
+        response = client.get('/health')
+    assert response.status_code == 200
+    assert response.json() == {'status': 'ok'}
+
+
 def test_dashboard_offers_background_id3_scan(monkeypatch):
     monkeypatch.setattr('app.main.cover_scan_job.status', lambda: {
         'state': 'idle', 'total': 0, 'processed': 0, 'covers_found': 0,
@@ -52,6 +59,65 @@ def test_dashboard_shows_total_physical_media_counts():
         assert re.search(r'<strong>\d+</strong><span>MC vorhanden</span>', page.text)
         assert re.search(r'<strong>\d+</strong><span>CD vorhanden</span>', page.text)
         assert re.search(r'<strong>\d+</strong><span>LP vorhanden</span>', page.text)
+    finally:
+        with SessionLocal() as db:
+            status = db.get(FolderMediaStatus, path_key)
+            if status:
+                db.delete(status)
+                db.commit()
+
+
+def test_physical_dashboard_stat_filters_series_and_forwards_medium():
+    series_name = 'Physical-Filter-Web-Test'
+    path_key = rf'{series_name.casefold()}\folge 01'
+    with SessionLocal() as db:
+        series = Series(name=series_name)
+        db.add(series)
+        db.flush()
+        series_id = series.id
+        episode = Episode(series_id=series.id, source_key='physical-filter',
+                          detected_title='Folge 01', confidence=90)
+        db.add(episode)
+        db.flush()
+        db.add(Track(episode_id=episode.id,
+                     original_path=rf'Z:\{series_name}\Folge 01\01.mp3',
+                     filename='01.mp3', extension='mp3'))
+        db.add(FolderMediaStatus(path_key=path_key, mc=True))
+        db.commit()
+    try:
+        with TestClient(app) as client:
+            page = client.get('/', params={'physical': 'mc'})
+        assert 'Filter: MC vorhanden' in page.text
+        assert series_name in page.text
+        assert f'medium=mc' in page.text
+    finally:
+        with SessionLocal() as db:
+            status = db.get(FolderMediaStatus, path_key)
+            if status:
+                db.delete(status)
+            db.delete(db.get(Series, series_id))
+            db.commit()
+
+
+def test_manual_folder_cover_has_priority_over_embedded_cover(monkeypatch, tmp_path):
+    path_key = 'cover-priority-web-test'
+    manual = tmp_path / 'manual.jpg'
+    embedded = tmp_path / 'embedded.jpg'
+    manual.write_bytes(b'manual-cover')
+    embedded.write_bytes(b'embedded-cover')
+    with SessionLocal() as db:
+        db.add(FolderMediaStatus(
+            path_key=path_key, cover_path=str(manual),
+            embedded_cover_path=str(embedded)))
+        db.commit()
+    monkeypatch.setattr('app.main._safe_local_cover', lambda path, root: manual)
+    monkeypatch.setattr(
+        'app.main._safe_private_cover', lambda path, root: embedded if path else None)
+    try:
+        with TestClient(app) as client:
+            response = client.get('/folders/cover', params={'path_key': path_key})
+        assert response.status_code == 200
+        assert response.content == b'manual-cover'
     finally:
         with SessionLocal() as db:
             status = db.get(FolderMediaStatus, path_key)

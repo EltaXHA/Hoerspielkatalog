@@ -1,0 +1,61 @@
+# Hörspielarchiv auf der Synology DS224+
+
+Diese Variante führt das Hörspielarchiv im Synology **Container Manager** aus. Die Audiodateien werden
+standardmäßig nur lesbar eingebunden. Datenbank und erzeugte Cover liegen getrennt unter
+`/volume1/docker/hoerspielarchiv/data`.
+
+## 1. Ordner vorbereiten
+
+In der File Station anlegen:
+
+- `/volume1/docker/hoerspielarchiv/app`
+- `/volume1/docker/hoerspielarchiv/data`
+- `/volume1/docker/hoerspielarchiv/data/private_covers`
+- `/volume1/docker/hoerspielarchiv/data/manual_covers`
+
+Der Benutzer, unter dem Container Manager arbeitet, benötigt Schreibrechte für diesen Datenordner und
+Leserechte für den Hörspielordner.
+
+## 2. Bestehende private Daten übernehmen
+
+Vor dem Kopieren das Hörspielarchiv unter Windows beenden.
+
+1. `hoerspielkatalog.db` nach `/volume1/docker/hoerspielarchiv/data/hoerspielkatalog.db` kopieren.
+2. Den Inhalt des lokalen Ordners `private_covers` nach
+   `/volume1/docker/hoerspielarchiv/data/private_covers` kopieren.
+3. Keine MP3-Dateien verschieben oder umbenennen.
+
+Die Anwendung übersetzt die vorhandenen Datenbankpfade `Z:\...` im Container automatisch nach
+`/collection/...`. Medienstatus, Korrekturen und Coverzuordnungen bleiben dadurch erhalten.
+
+## 3. Projekt konfigurieren
+
+Für diese DiskStation ist der bestätigte Sammlungsordner bereits in `compose.synology.yaml` eingetragen:
+`/volume1/music/Hörspiele_Hörbücher/Hörspiele`. `compose.nas.yaml` und `.env.nas.example` bleiben als
+allgemeine, übertragbare Vorlage erhalten.
+
+## 4. Container Manager
+
+1. Das vorbereitete ZIP-Paket in `/volume1/docker/hoerspielarchiv/app` entpacken.
+2. Im Container Manager ein neues Projekt mit dem Pfad dieses `app`-Ordners erstellen.
+3. Als Compose-Datei `compose.synology.yaml` verwenden.
+4. Projekt erstellen und starten.
+5. Im Heimnetz `http://IP-DER-DISKSTATION:8000` öffnen.
+
+## Sicherheit und Daten
+
+- Der Hörspielordner ist mit `:ro` nur lesbar eingebunden.
+- Heruntergeladene manuelle Cover werden im NAS-Betrieb unter `manual_covers` gespeichert.
+- Aus ID3-Tags extrahierte Bilder liegen unter `private_covers`.
+- Diese privaten Verzeichnisse und die SQLite-Datenbank werden nicht in Git aufgenommen.
+- Port 8000 nicht im Router ins Internet weiterleiten. Für externen Zugriff wird später Tailscale verwendet.
+
+## Sicherung
+
+Für eine vollständige Sicherung genügen:
+
+- `/volume1/docker/hoerspielarchiv/data/hoerspielkatalog.db`
+- `/volume1/docker/hoerspielarchiv/data/private_covers`
+- `/volume1/docker/hoerspielarchiv/data/manual_covers`
+
+Die eigentliche Hörspielsammlung bleibt davon getrennt und wird über die normale NAS-Sicherung geschützt.

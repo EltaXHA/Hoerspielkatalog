@@ -30,7 +30,7 @@ def test_read_embedded_cover_prefers_front_cover(tmp_path):
     assert cover.extension == '.jpg'
 
 
-def test_refresh_embedded_covers_keeps_media_status_and_caches_image(tmp_path):
+def test_refresh_embedded_covers_keeps_media_status_and_caches_image(tmp_path, monkeypatch):
     engine = create_engine('sqlite://')
     Base.metadata.create_all(engine)
     db = sessionmaker(bind=engine)()
@@ -45,6 +45,8 @@ def test_refresh_embedded_covers_keeps_media_status_and_caches_image(tmp_path):
     db.flush()
     # The first path component is the simple folder view's series folder.
     logical_path = str(audio)
+    monkeypatch.setattr('app.settings.DEFAULT_COLLECTION_ROOT', str(tmp_path.parent))
+    monkeypatch.setenv('HOERSPIELARCHIV_COLLECTION_ROOT', str(tmp_path.parent))
     db.add(Track(episode_id=episode.id, original_path=logical_path,
                  filename=audio.name, extension='mp3'))
     folder_series = PureWindowsPath(logical_path).parts[1]

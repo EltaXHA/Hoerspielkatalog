@@ -72,3 +72,10 @@ Die Datenbankdatei, Cover und private Verzeichnislisten werden nicht versioniert
 - `tests/`: Parser-, Import- und Anwendungstests
 
 Siehe auch [VISION.md](VISION.md), [ROADMAP.md](ROADMAP.md) und [ARCHITEKTUR.md](ARCHITEKTUR.md).
+
+## Synology NAS
+
+Für die DS224+ stehen ein `Dockerfile`, `compose.nas.yaml` und eine vorbereitete Konfiguration zur
+Verfügung. Die vorhandene Windows-Datenbank kann übernommen werden; gespeicherte `Z:\`-Pfade werden im
+Container auf den nur lesbar eingebundenen NAS-Sammlungsordner übersetzt. Die vollständige Anleitung steht
+in [NAS_INSTALLATION.md](NAS_INSTALLATION.md).

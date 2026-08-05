@@ -8,8 +8,10 @@ from sqlalchemy.orm import DeclarativeBase, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-DATABASE_PATH = BASE_DIR / "hoerspielkatalog.db"
-DATABASE_URL = os.getenv("HOERSPIELARCHIV_DATABASE_URL", f"sqlite:///{DATABASE_PATH}")
+DATABASE_URL = os.getenv(
+    "HOERSPIELARCHIV_DATABASE_URL", f"sqlite:///{BASE_DIR / 'hoerspielkatalog.db'}")
+DATABASE_PATH = (Path(DATABASE_URL.removeprefix("sqlite:///"))
+                 if DATABASE_URL.startswith("sqlite:///") else BASE_DIR / "hoerspielkatalog.db")
 
 engine_options = {"connect_args": {"check_same_thread": False}}
 if DATABASE_URL in {"sqlite://", "sqlite:///:memory:"}:

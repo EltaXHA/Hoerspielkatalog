@@ -198,6 +198,9 @@ def filter_folder_groups(groups: list[FolderGroup], query: str = '', cover: str 
                 continue
             if cover == 'present' and not entry.has_cover:
                 continue
+            if cover == 'individual_missing' and (
+                    entry.cover_path or entry.embedded_cover_path):
+                continue
             if medium in {'mc', 'lp', 'cd'} and not getattr(entry, medium):
                 continue
             if medium.startswith('missing_'):
