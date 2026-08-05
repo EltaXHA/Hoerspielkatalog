@@ -7,7 +7,7 @@ from urllib.parse import quote, urlencode
 from uuid import UUID, uuid4
 
 from fastapi import Depends, FastAPI, File, Form, Request, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import func, inspect, or_, select, text
@@ -15,6 +15,9 @@ from sqlalchemy.orm import Session, selectinload
 
 from .database import Base, SessionLocal, create_database_backup, engine
 from .archive_browser import SearchFilters, archive_statistics, search_archive
+from .auth import (SESSION_COOKIE, SESSION_DAYS, configure_access, cookie_secure,
+                   create_session, is_access_configured, verify_credentials,
+                   verify_session)
 from .duplicate_repair import analyze_duplicate_tracks
 from .cover_scan_job import cover_scan_job
 from .embedded_covers import refresh_embedded_covers
@@ -56,6 +59,103 @@ def health():
     return {'status': 'ok'}
 
 
+def get_db():
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+
+
+@app.middleware('http')
+async def require_configured_access(request: Request, call_next):
+    path = request.url.path
+    if path == '/health' or path.startswith('/static/'):
+        return await call_next(request)
+    with SessionLocal() as db:
+        configured = is_access_configured(db)
+        authenticated = verify_session(db, request.cookies.get(SESSION_COOKIE))
+    if configured and path != '/auth/login' and not authenticated:
+        next_path = path if request.method == 'GET' else '/'
+        return RedirectResponse(
+            f'/auth/login?next_path={quote(next_path)}', status_code=303)
+    return await call_next(request)
+
+
+@app.get('/auth/login', response_class=HTMLResponse)
+def login_page(request: Request, next_path: str = '/', db: Session = Depends(get_db)):
+    if not is_access_configured(db):
+        return RedirectResponse('/auth/setup', status_code=303)
+    return templates.TemplateResponse(request, 'login.html', {
+        'error': None, 'next_path': _safe_next_path(next_path),
+    })
+
+
+@app.post('/auth/login')
+def login(request: Request, username: str = Form(...), password: str = Form(...),
+          next_path: str = Form('/'), db: Session = Depends(get_db)):
+    target = _safe_next_path(next_path)
+    if not verify_credentials(db, username, password):
+        return templates.TemplateResponse(request, 'login.html', {
+            'error': 'Benutzername oder Passwort ist nicht richtig.',
+            'next_path': target,
+        }, status_code=401)
+    response = RedirectResponse(target, status_code=303)
+    response.set_cookie(
+        SESSION_COOKIE, create_session(db, username.strip()),
+        max_age=SESSION_DAYS * 24 * 60 * 60, httponly=True,
+        secure=cookie_secure(), samesite='strict', path='/',
+    )
+    return response
+
+
+@app.get('/auth/setup', response_class=HTMLResponse)
+def access_setup_page(request: Request, db: Session = Depends(get_db)):
+    configured = is_access_configured(db)
+    username_setting = db.get(AppSetting, 'auth_username')
+    return templates.TemplateResponse(request, 'auth_setup.html', {
+        'configured': configured,
+        'username': username_setting.value if username_setting else 'admin',
+        'error': None,
+    })
+
+
+@app.post('/auth/setup')
+def access_setup(request: Request, username: str = Form(...), password: str = Form(...),
+                 password_confirm: str = Form(...), db: Session = Depends(get_db)):
+    configured = is_access_configured(db)
+    error = None
+    if password != password_confirm:
+        error = 'Die beiden Passwörter stimmen nicht überein.'
+    else:
+        try:
+            username = configure_access(db, username, password)
+        except ValueError as exc:
+            error = str(exc)
+    if error:
+        return templates.TemplateResponse(request, 'auth_setup.html', {
+            'configured': configured, 'username': username, 'error': error,
+        }, status_code=400)
+    response = RedirectResponse('/', status_code=303)
+    response.set_cookie(
+        SESSION_COOKIE, create_session(db, username),
+        max_age=SESSION_DAYS * 24 * 60 * 60, httponly=True,
+        secure=cookie_secure(), samesite='strict', path='/',
+    )
+    return response
+
+
+@app.post('/auth/logout')
+def logout():
+    response = RedirectResponse('/auth/login', status_code=303)
+    response.delete_cookie(SESSION_COOKIE, path='/')
+    return response
+
+
+def _safe_next_path(value: str) -> str:
+    return value if value.startswith('/') and not value.startswith('//') else '/'
+
+
 @app.on_event('startup')
 def startup() -> None:
     Base.metadata.create_all(bind=engine)
@@ -91,14 +191,6 @@ def startup() -> None:
         if 'embedded_cover_source' not in folder_media_columns:
             connection.execute(text(
                 'ALTER TABLE folder_media_status ADD COLUMN embedded_cover_source TEXT'))
-
-
-def get_db():
-    db = SessionLocal()
-    try:
-        yield db
-    finally:
-        db.close()
 
 
 def _safe_local_cover(path_text: str | None, collection_root: str) -> Path | None:

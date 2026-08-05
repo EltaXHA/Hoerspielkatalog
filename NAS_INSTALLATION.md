@@ -72,6 +72,27 @@ erforderlich. Falls die Synology-Firewall aktiv ist, muss TCP-Port 8000 für das
 `100.64.0.0/10` zugelassen werden. Die Freigabe darf nicht als Router-Portweiterleitung eingerichtet
 werden.
 
+## Öffentlicher HTTPS-Zugriff mit Funnel
+
+**Funnel erst aktivieren, nachdem unter `Zugang` ein Administratorkonto eingerichtet und die Abmeldung
+erfolgreich getestet wurde.** Funnel macht die Anmeldeseite öffentlich im Internet. Ohne aktivierten
+Zugang wäre auch die gesamte Archivverwaltung öffentlich erreichbar.
+
+Nach der Zugangseinrichtung kann Funnel auf der DiskStation als dauerhaft laufender HTTPS-Proxy auf den
+lokalen Container-Port 8000 zeigen:
+
+```text
+/var/packages/Tailscale/target/bin/tailscale funnel --bg http://127.0.0.1:8000
+```
+
+Tailscale zeigt danach die persönliche `https://…ts.net`-Adresse an. Nur diese HTTPS-Adresse als
+Lesezeichen verwenden. Der Router benötigt weiterhin keine Portweiterleitung. Mit folgendem Aufruf lässt
+sich der öffentliche Zugang jederzeit wieder vollständig abschalten:
+
+```text
+/var/packages/Tailscale/target/bin/tailscale funnel reset
+```
+
 ## Sicherung
 
 Für eine vollständige Sicherung genügen:

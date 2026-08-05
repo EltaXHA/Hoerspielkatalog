@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Anmelden – Hörspielarchiv{% endblock %}
+{% block content %}
+<section class="auth-card">
+  <p class="eyebrow">Geschützter Zugang</p>
+  <h1>Am Hörspielarchiv anmelden</h1>
+  <p>Dieser Zugang schützt deine Sammlung beim Zugriff von unterwegs.</p>
+  {% if error %}<div class="notice auth-error">{{ error }}</div>{% endif %}
+  <form method="post" action="/auth/login">
+    <input type="hidden" name="next_path" value="{{ next_path }}">
+    <label>Benutzername<input name="username" autocomplete="username" required autofocus></label>
+    <label>Passwort<input type="password" name="password" autocomplete="current-password" required></label>
+    <button type="submit">Anmelden</button>
+  </form>
+</section>
+{% endblock %}

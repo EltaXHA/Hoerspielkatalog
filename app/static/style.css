@@ -67,3 +67,4 @@
   .folder-stats{grid-template-columns:1fr}
   .folder-entry form{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
+.auth-card{max-width:520px;margin:35px auto;padding:28px;background:#fff;border:1px solid #dfe5ef;border-radius:18px;box-shadow:0 10px 34px #17203314}.auth-card h1{margin-top:5px}.auth-card>p{color:#5f6b7d}.auth-card form{display:grid;gap:16px;margin-top:24px}.auth-card label{display:grid;gap:7px;font-weight:700}.auth-card input{width:100%;padding:13px;border:1px solid #cbd3df;border-radius:9px;font:inherit}.auth-card label small{color:#667085;font-weight:500}.auth-card .auth-error{background:#fff0f0;border-color:#efb3b3;color:#9f2020;margin:10px 0}.auth-card .logout-form{margin-top:14px}.auth-card .logout-form button{width:100%}@media(max-width:600px){.auth-card{margin:10px auto;padding:20px 16px}.auth-card button{min-height:46px}}

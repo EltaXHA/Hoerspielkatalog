@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Zugang einrichten – Hörspielarchiv{% endblock %}
+{% block content %}
+<section class="auth-card">
+  <p class="eyebrow">Sicherheit</p>
+  <h1>{{ 'Zugang ändern' if configured else 'Zugang einrichten' }}</h1>
+  <p>Lege ein persönliches Administratorkonto fest. Das Passwort wird ausschließlich als sicherer Prüfwert in deiner lokalen Datenbank gespeichert.</p>
+  {% if error %}<div class="notice auth-error">{{ error }}</div>{% endif %}
+  <form method="post" action="/auth/setup">
+    <label>Benutzername<input name="username" value="{{ username }}" autocomplete="username" minlength="3" required></label>
+    <label>Neues Passwort<input type="password" name="password" autocomplete="new-password" minlength="12" required><small>Mindestens 12 Zeichen</small></label>
+    <label>Passwort wiederholen<input type="password" name="password_confirm" autocomplete="new-password" minlength="12" required></label>
+    <button type="submit">{{ 'Zugang aktualisieren' if configured else 'Zugang aktivieren' }}</button>
+  </form>
+  {% if configured %}<form method="post" action="/auth/logout" class="logout-form"><button class="secondary" type="submit">Abmelden</button></form>{% endif %}
+</section>
+{% endblock %}

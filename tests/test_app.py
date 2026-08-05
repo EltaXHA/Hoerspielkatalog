@@ -7,6 +7,8 @@ from app.database import SessionLocal
 from app.models import (AppSetting, Episode, FolderMediaStatus, LearningRule, MediaItem,
                         ReferenceEpisode, Series, Track)
 from app.preview_store import MAX_UPLOAD_BYTES
+from app.auth import (AUTH_PASSWORD_KEY, AUTH_SECRET_KEY, AUTH_USERNAME_KEY,
+                      SESSION_COOKIE)
 from sqlalchemy import func, select
 
 
@@ -26,6 +28,64 @@ def test_health_endpoint_is_lightweight_and_available():
         response = client.get('/health')
     assert response.status_code == 200
     assert response.json() == {'status': 'ok'}
+
+
+def test_access_can_be_configured_and_protects_archive():
+    keys = (AUTH_USERNAME_KEY, AUTH_PASSWORD_KEY, AUTH_SECRET_KEY)
+    with SessionLocal() as db:
+        previous = {key: db.get(AppSetting, key).value
+                    for key in keys if db.get(AppSetting, key)}
+        for key in keys:
+            setting = db.get(AppSetting, key)
+            if setting:
+                db.delete(setting)
+        db.commit()
+    try:
+        with TestClient(app) as client:
+            setup = client.post('/auth/setup', data={
+                'username': 'archiv-admin',
+                'password': 'eine-sehr-lange-testphrase',
+                'password_confirm': 'eine-sehr-lange-testphrase',
+            }, follow_redirects=False)
+            assert setup.status_code == 303
+            assert SESSION_COOKIE in setup.cookies
+
+            client.cookies.clear()
+            protected = client.get('/', follow_redirects=False)
+            assert protected.status_code == 303
+            assert protected.headers['location'].startswith('/auth/login')
+
+            failed = client.post('/auth/login', data={
+                'username': 'archiv-admin', 'password': 'falsch', 'next_path': '/',
+            })
+            assert failed.status_code == 401
+
+            logged_in = client.post('/auth/login', data={
+                'username': 'archiv-admin',
+                'password': 'eine-sehr-lange-testphrase',
+                'next_path': '//example.invalid',
+            }, follow_redirects=False)
+            assert logged_in.status_code == 303
+            assert logged_in.headers['location'] == '/'
+            assert client.get('/').status_code == 200
+
+            logged_out = client.post('/auth/logout', follow_redirects=False)
+            assert logged_out.status_code == 303
+            assert client.get('/', follow_redirects=False).status_code == 303
+
+        with SessionLocal() as db:
+            stored = db.get(AppSetting, AUTH_PASSWORD_KEY)
+            assert stored and 'eine-sehr-lange-testphrase' not in stored.value
+            assert stored.value.startswith('pbkdf2_sha256$')
+    finally:
+        with SessionLocal() as db:
+            for key in keys:
+                setting = db.get(AppSetting, key)
+                if setting:
+                    db.delete(setting)
+            for key, value in previous.items():
+                db.add(AppSetting(key=key, value=value))
+            db.commit()
 
 
 def test_dashboard_offers_background_id3_scan(monkeypatch):
