@@ -18,6 +18,8 @@ def test_dashboard_is_runnable():
     assert response.status_code == 200
     assert "Hörspielarchiv" in response.text
     assert "Ordnerübersicht" in response.text
+    assert 'href="/static/style.css"' in response.text
+    assert 'href="http://testserver/static/style.css"' not in response.text
     with TestClient(app) as client:
         catalog = client.get('/catalog')
     assert catalog.status_code == 200
