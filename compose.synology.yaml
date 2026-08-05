@@ -13,7 +13,7 @@ services:
       HOERSPIELARCHIV_MANUAL_COVER_DIR: /data/manual_covers
       TZ: Europe/Berlin
     volumes:
-      - "/volume1/music/Hörspiele_Hörbücher/Hörspiele:/collection:ro"
+      - "/volume2/music/Hörspiele_Hörbücher/Hörspiele:/collection:ro"
       - "/volume1/docker/hoerspielarchiv/data:/data"
     security_opt:
       - no-new-privileges:true

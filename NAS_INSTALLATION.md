@@ -31,7 +31,8 @@ Die Anwendung übersetzt die vorhandenen Datenbankpfade `Z:\...` im Container au
 ## 3. Projekt konfigurieren
 
 Für diese DiskStation ist der bestätigte Sammlungsordner bereits in `compose.synology.yaml` eingetragen:
-`/volume1/music/Hörspiele_Hörbücher/Hörspiele`. `compose.nas.yaml` und `.env.nas.example` bleiben als
+`/volume2/music/Hörspiele_Hörbücher/Hörspiele`. Die Docker-Daten verbleiben getrennt unter
+`/volume1/docker/hoerspielarchiv/data`. `compose.nas.yaml` und `.env.nas.example` bleiben als
 allgemeine, übertragbare Vorlage erhalten.
 
 ## 4. Container Manager
