@@ -96,21 +96,24 @@ def _metadata_from_series_folder(folder: str) -> tuple[str, str | None, str | No
 
 def _episode_and_title(stem: str) -> tuple[str | None, str, int]:
     patterns = [
+        re.compile(r'^.+?\s*[-_.:]\s*E(\d{1,4})\s*[-_.:]\s*(.+)$', re.I),
+        re.compile(r'^.+?\s+(\d{1,4})\s*CD\s*[-_.:]\s*(.+)$', re.I),
         re.compile(r'^.*?\s+(\d{1,4})\s*[-_.:]\s*(.+)$', re.I),
         re.compile(r'^(?:folge\s*)?(\d{1,4})\s*[-_.:]\s*(.+)$', re.I),
         re.compile(r'^(.+?)\s*[-_.:]\s*(?:folge\s*)?(\d{1,4})\s*[-_.:]\s*(.+)$', re.I),
         re.compile(r'^.+?\s*[-_.:]\s*(\d{1,4})\s+(.+)$', re.I),
         re.compile(r'^(\d{1,4})\s+(.+)$', re.I),
+        re.compile(r'^.+?\s+(\d{1,4})\s+(.+)$', re.I),
     ]
     for index, pattern in enumerate(patterns):
         match = pattern.match(stem.strip())
         if not match:
             continue
-        if index == 2:
+        if index == 4:
             number, title = match.group(2), match.group(3)
         else:
             number, title = match.group(1), match.group(2)
-        return number.zfill(3), title.strip(' -_.'), 85 if index < 4 else 70
+        return number.zfill(3), title.strip(' -_.'), 85 if index < 6 else 70
     return None, stem.strip() or 'Unbekannte Folge', 25
 
 

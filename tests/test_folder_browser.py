@@ -2,9 +2,15 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from app.database import Base
-from app.folder_browser import (filter_folder_groups, folder_series_detail,
-                                folder_series_overview, summarize_folder_groups)
+from app.folder_browser import (_numbered_parent_folder, filter_folder_groups,
+                                folder_series_detail, folder_series_overview,
+                                summarize_folder_groups)
 from app.models import Episode, FolderMediaStatus, Series, Track
+
+
+def test_numbered_parent_folder_wins_over_internal_track_number():
+    relative = ('1. Auflage Folgen 1-18', '15 - Horror Pop Sounds', '1501 - Horror Theme.mp3')
+    assert _numbered_parent_folder(relative) == 15
 
 
 def test_folder_view_uses_real_path_hierarchy_without_reinterpreting_it():

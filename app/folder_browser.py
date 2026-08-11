@@ -83,6 +83,15 @@ def _track_rows(db: Session):
     )
 
 
+def _numbered_parent_folder(relative: tuple[str, ...]) -> int | None:
+    """Liest die nächste nummerierte Ordnerebene oberhalb einer Audiodatei."""
+    for folder in reversed(relative[:-1]):
+        match = re.match(r'^(?:folge\s*)?(\d{1,4})\s*[-_.:]\s*.+$', folder, re.I)
+        if match:
+            return int(match.group(1))
+    return None
+
+
 def folder_series_overview(db: Session, query: str = '') -> list[FolderSeries]:
     grouped: dict[str, FolderSeries] = {}
     for path_text, _, _, manual_number, detected_number, series_id, series_cover in _track_rows(db):
@@ -95,6 +104,26 @@ def folder_series_overview(db: Session, query: str = '') -> list[FolderSeries]:
         number_text = manual_number or detected_number
         if number_text and number_text.strip().isdigit():
             item.episode_numbers.add(int(number_text))
+        parent_number = _numbered_parent_folder(relative)
+        if parent_number is not None:
+            # Der Folgenordner ist verlässlicher als Tracknummern. Beispiel:
+            # Folge 15 enthält Dateien 1501, 1502 usw.
+            item.episode_numbers.add(parent_number)
+        elif not number_text and len(relative) == 1:
+            # Direkte Einzeldateien wie "Carrera 01 Carrera am Start.mp3"
+            # wurden in älteren Importen ohne Folgennummer gespeichert.
+            stem = PureWindowsPath(path_text).stem
+            match = re.match(r'^.+?\s+(\d{1,4})\s+.+$', stem)
+            if not match:
+                # Die Pizzabande kennzeichnet EUROPA mit E01 und die getrennte
+                # Schneider-Ton-Fassung mit S01. Nur E gehört zu dieser Referenz.
+                match = re.match(r'^.+?\s+-\s+E(\d{1,4})\s+-\s+.+$', stem, re.I)
+            if not match:
+                # Einige CD-Rips schreiben das Medium direkt hinter die Nummer,
+                # z. B. "Hexe Schrumpeldei 001CD - ...".
+                match = re.match(r'^.+?\s+(\d{1,4})CD\s+-\s+.+$', stem, re.I)
+            if match:
+                item.episode_numbers.add(int(match.group(1)))
         if len(relative) > 1:
             item.child_folders.add(relative[0])
         if item.cover_series_id is None or series_cover:

@@ -25,6 +25,40 @@ def test_series_prefix_number_and_space_is_recognized():
     assert item.recognition_status == "recognized"
 
 
+def test_series_prefix_number_without_separator_is_recognized():
+    item = parse_audio_path(r"Z:\Carrera (Teldec 1987)\Carrera 01 Carrera am Start.mp3")
+    assert item is not None
+    assert item.episode_number == "001"
+    assert item.episode_title == "Carrera am Start"
+    assert item.recognition_status == "recognized"
+
+
+def test_pizzabande_europa_prefix_is_recognized():
+    item = parse_audio_path(
+        r"Z:\Die Pizzabande (EUROPA)\Pizza-Bande - E01 - Kakerlaken im Salat.mp3"
+    )
+    assert item is not None
+    assert item.episode_number == "001"
+    assert item.episode_title == "Kakerlaken im Salat"
+
+
+def test_pizzabande_schneider_prefix_stays_separate_from_europa_numbers():
+    item = parse_audio_path(
+        r"Z:\Die Pizzabande (EUROPA)\Pizza-Bande - S01 - Ein Hai sitzt auf dem Trockenen.mp3"
+    )
+    assert item is not None
+    assert item.episode_number is None
+
+
+def test_number_with_attached_cd_suffix_is_recognized():
+    item = parse_audio_path(
+        r"Z:\Hexe Schrumpeldei (EUROPA)\Hexe Schrumpeldei 001CD - Die Hexe Schrumpeldei.mp3"
+    )
+    assert item is not None
+    assert item.episode_number == "001"
+    assert item.episode_title == "Die Hexe Schrumpeldei"
+
+
 def test_trailing_track_numbers_in_named_album_folder_are_grouped():
     first = parse_audio_path(
         r"Z:\MARVEL\The Avengers - Age of Ultron (Das Original-Hörspiel zum Film)\The Avengers - Avengers of Ultron - 01.mp3"
