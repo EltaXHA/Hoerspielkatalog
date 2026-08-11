@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from .database import Base, SessionLocal, create_database_backup, engine
 from .archive_browser import SearchFilters, archive_statistics, search_archive
+from .completeness import completeness_by_series
 from .auth import (SESSION_COOKIE, SESSION_DAYS, configure_access, cookie_secure,
                    create_session, is_access_configured, verify_credentials,
                    verify_session)
@@ -257,6 +258,22 @@ def folder_dashboard(request: Request, q: str = '', physical: str = '',
         'cover_scan': cover_scan_job.status(),
         'physical_stats': physical_stats,
         'physical_filter': physical,
+    })
+
+
+@app.get('/completeness', response_class=HTMLResponse)
+def completeness_page(request: Request, q: str = '', db: Session = Depends(get_db)):
+    all_rows = folder_series_overview(db)
+    statuses = completeness_by_series(db, all_rows)
+    term = q.strip().casefold()
+    rows = [(row, statuses[row.name]) for row in all_rows
+            if not term or term in row.name.casefold()]
+    return templates.TemplateResponse(request, 'completeness.html', {
+        'rows': rows, 'q': q.strip(),
+        'complete_count': sum(item.state == 'complete' for item in statuses.values()),
+        'missing_count': sum(item.state == 'missing' for item in statuses.values()),
+        'unverified_count': sum(
+            item.state in {'unverified', 'unnumbered'} for item in statuses.values()),
     })
 
 

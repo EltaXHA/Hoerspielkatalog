@@ -20,9 +20,17 @@ def test_dashboard_is_runnable():
     assert "Ordnerübersicht" in response.text
     assert 'href="/static/style.css"' in response.text
     assert 'href="http://testserver/static/style.css"' not in response.text
+    assert 'Fehlende Folgen prüfen' in response.text
     with TestClient(app) as client:
         catalog = client.get('/catalog')
     assert catalog.status_code == 200
+
+
+def test_completeness_page_is_available():
+    with TestClient(app) as client:
+        response = client.get('/completeness', params={'q': 'kein-treffer'})
+    assert response.status_code == 200
+    assert 'Welche Folgen fehlen?' in response.text
 
 
 def test_health_endpoint_is_lightweight_and_available():

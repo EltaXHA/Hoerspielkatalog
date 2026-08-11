@@ -54,3 +54,14 @@ def test_bundled_a_team_catalog_contains_12_verified_episodes():
     assert {row.series_name for row in rows} == {'A-Team'}
     assert [row.episode_number for row in rows] == [str(number) for number in range(1, 13)]
     assert all(row.valid and row.publisher == 'EUROPA' for row in rows)
+
+
+def test_bundled_airwolf_catalog_contains_20_verified_episodes():
+    from pathlib import Path
+    path = Path(__file__).parents[1] / 'app' / 'static' / 'referenz-airwolf.csv'
+    rows, encoding = parse_reference_csv(path.read_bytes())
+    assert encoding == 'utf-8'
+    assert len(rows) == 20
+    assert {row.series_name for row in rows} == {'Airwolf'}
+    assert [row.episode_number for row in rows] == [str(number) for number in range(1, 21)]
+    assert all(row.valid and row.publisher == 'EUROPA' for row in rows)

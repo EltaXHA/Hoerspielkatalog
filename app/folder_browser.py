@@ -17,6 +17,7 @@ class FolderSeries:
     audio_files: int = 0
     child_folders: set[str] = field(default_factory=set)
     cover_series_id: int | None = None
+    episode_numbers: set[int] = field(default_factory=set)
 
 
 @dataclass(slots=True)
@@ -84,13 +85,16 @@ def _track_rows(db: Session):
 
 def folder_series_overview(db: Session, query: str = '') -> list[FolderSeries]:
     grouped: dict[str, FolderSeries] = {}
-    for path_text, _, _, _, _, series_id, series_cover in _track_rows(db):
+    for path_text, _, _, manual_number, detected_number, series_id, series_cover in _track_rows(db):
         parsed = _relative_parts(path_text)
         if not parsed:
             continue
         name, relative = parsed
         item = grouped.setdefault(name.casefold(), FolderSeries(name=name))
         item.audio_files += 1
+        number_text = manual_number or detected_number
+        if number_text and number_text.strip().isdigit():
+            item.episode_numbers.add(int(number_text))
         if len(relative) > 1:
             item.child_folders.add(relative[0])
         if item.cover_series_id is None or series_cover:

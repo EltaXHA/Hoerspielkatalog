@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Bestandsprüfung – Hörspielarchiv{% endblock %}
+{% block content %}
+<a class="back" href="/">← Zur Ordnerübersicht</a>
+<section class="hero"><div><p class="eyebrow">Sammlungsabgleich</p><h1>Welche Folgen fehlen?</h1><p>„Komplett“ wird nur mit einer hinterlegten Referenzliste angezeigt. Ohne Referenz zeigt das Archiv ausschließlich die sicher erkannten Nummern an.</p></div><a class="button secondary" href="/reference">Referenzlisten verwalten</a></section>
+<section class="stats completeness-stats"><article><strong>{{ rows|length }}</strong><span>Serienordner</span></article><article><strong>{{ complete_count }}</strong><span>geprüft komplett</span></article><article><strong>{{ missing_count }}</strong><span>mit fehlenden Folgen</span></article><article><strong>{{ unverified_count }}</strong><span>Referenz noch offen</span></article></section>
+<div class="toolbar"><form class="search" method="get" action="/completeness"><input name="q" value="{{ q }}" placeholder="Serie suchen"><button>Suchen</button></form></div>
+<section class="completeness-list">
+{% for row, status in rows %}
+<article class="completeness-row {{ status.state }}">
+  <div><h2>{{ row.name }}</h2><small>{{ row.audio_files }} Audiodateien · {{ status.detected_count }} eindeutige Folgennummern erkannt</small></div>
+  {% if status.state == 'complete' %}<strong class="completeness-badge complete">Komplett · {{ status.matched_count }}/{{ status.reference_count }}</strong>
+  {% elif status.state == 'missing' %}<div><strong class="completeness-badge missing">{{ status.missing_numbers|length }} fehlen</strong><p>Folge {{ status.short_missing }}</p></div>
+  {% elif status.state == 'unverified' %}<div><strong class="completeness-badge unverified">Referenz fehlt</strong><p>Nummern erkannt{% if status.detected_max %} bis {{ status.detected_max }}{% endif %}</p></div>
+  {% else %}<strong class="completeness-badge unnumbered">Keine sichere Nummerierung</strong>{% endif %}
+  <a class="button secondary" href="/folders/series?name={{ row.name|urlencode }}">Serie öffnen</a>
+</article>
+{% else %}<div class="empty"><h2>Keine passende Serie gefunden</h2></div>{% endfor %}
+</section>
+{% endblock %}
