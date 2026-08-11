@@ -42,6 +42,18 @@ Mehrere geprüfte Vorschläge können ausgewählt und gemeinsam verarbeitet werd
 erzeugt die Anwendung automatisch eine konsistente Sicherung unter `backups/`; diese privaten
 SQLite-Sicherungen werden nicht versioniert.
 
+## Suche und Statistik
+
+Die archivweite Suche findet Serien, Folgentitel und Folgennummern. Filter für gehört, Lieblingsfolge,
+Wunschliste, Erkennungsstatus und Medium lassen sich kombinieren; große Treffermengen werden seitenweise
+angezeigt. Die Statistikseite fasst Serien, Folgen, Tracks, Sammlerstatus und vorhandene Medien zusammen.
+
+Die Bestands-Neuanalyse wendet verbesserte Erkennungsregeln auf bereits importierte Trackpfade an, ohne
+einen erneuten Verzeichnisimport zu verlangen. Sie zeigt sichere Neuordnungen serienweise als Vorschau,
+sperrt überlappende Gruppen und erstellt vor jeder bestätigten Verarbeitung ein SQLite-Backup. Nach der
+Mehrtrack-Bereinigung kann sie außerdem getrennte Ausgabevarianten mit gleicher Folgennummer und sehr
+ähnlichem Titel derselben logischen Folge zuordnen.
+
 ## Tests
 
 ```powershell
@@ -60,3 +72,10 @@ Die Datenbankdatei, Cover und private Verzeichnislisten werden nicht versioniert
 - `tests/`: Parser-, Import- und Anwendungstests
 
 Siehe auch [VISION.md](VISION.md), [ROADMAP.md](ROADMAP.md) und [ARCHITEKTUR.md](ARCHITEKTUR.md).
+
+## Synology NAS
+
+Für die DS224+ stehen ein `Dockerfile`, `compose.nas.yaml` und eine vorbereitete Konfiguration zur
+Verfügung. Die vorhandene Windows-Datenbank kann übernommen werden; gespeicherte `Z:\`-Pfade werden im
+Container auf den nur lesbar eingebundenen NAS-Sammlungsordner übersetzt. Die vollständige Anleitung steht
+in [NAS_INSTALLATION.md](NAS_INSTALLATION.md).

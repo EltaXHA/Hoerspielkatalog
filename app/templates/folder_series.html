@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block title %}{{ series_name }} – Hörspielarchiv{% endblock %}
+{% block content %}
+{% if id3_covers is not none %}<div class="notice">{{ id3_covers }} individuelle ID3-Cover gefunden und hinterlegt.</div>{% endif %}
+<a class="back" href="/">← Zur Ordnerübersicht</a>
+{% if saved == 'cover' %}<div class="notice">Das ausgewählte Cover wurde im Hörspielordner gespeichert.</div>{% elif saved in ['bulk', 'range'] %}<div class="notice">Medienstatus für {{ updated }} Hörspiele gespeichert.</div>{% elif saved %}<div class="notice compact-notice">Medienstatus gespeichert.</div>{% endif %}
+<section class="hero folder-hero"><div><p class="eyebrow">Serienordner</p><h1>{{ series_name }}</h1><p>{{ summary.entries }} Hörspiele · {{ audio_files }} Audiodateien. Die Anzeige folgt ausschließlich den vorhandenen Ordnerpfaden.</p></div><span class="folder-hero-icon">📁</span></section>
+
+<form class="id3-cover-action" method="post" action="/folders/embedded-covers" onsubmit="return confirm('Jetzt alle MP3-Dateien dieser Serie nach eingebetteten Covern durchsuchen? Die Audiodateien werden nicht verändert.')">
+  <input type="hidden" name="name" value="{{ series_name }}">
+  <div><strong>Individuelle Cover aus MP3-Dateien</strong><small>Prüft die ID3-Tags dieser Serie. Gefundene Einzelcover ersetzen in der Anzeige das gemeinsame Ordnercover.</small></div>
+  <button type="submit">ID3-Cover prüfen</button>
+</form>
+
+<section class="folder-summary">
+  <article><strong>{{ summary.entries }}</strong><span>Hörspiele</span></article>
+  <article><strong>{{ summary.with_cover }}</strong><span>mit Cover</span></article>
+  <article><strong>{{ summary.missing_cover }}</strong><span>ohne Cover</span></article>
+  <article><strong>{{ summary.mc }} <small>von {{ summary.entries }}</small></strong><span>als MC</span></article>
+  <article><strong>{{ summary.lp }} <small>von {{ summary.entries }}</small></strong><span>als LP</span></article>
+  <article><strong>{{ summary.cd }} <small>von {{ summary.entries }}</small></strong><span>als CD</span></article>
+</section>
+
+<form class="folder-filters" method="get" action="/folders/series">
+  <input type="hidden" name="name" value="{{ series_name }}">
+  <label class="filter-search">Hörspiel suchen<input name="q" value="{{ q }}" placeholder="Titel oder Unterordner"></label>
+  <label>Cover<select name="cover"><option value="">Alle</option><option value="individual_missing"{% if cover_filter == 'individual_missing' %} selected{% endif %}>Ohne individuelles Cover</option><option value="missing"{% if cover_filter == 'missing' %} selected{% endif %}>Nur ohne Cover</option><option value="present"{% if cover_filter == 'present' %} selected{% endif %}>Nur mit Cover</option></select></label>
+  <label>Medium<select name="medium"><option value="">Alle</option><option value="digital"{% if medium_filter == 'digital' %} selected{% endif %}>Digital vorhanden</option><optgroup label="MC"><option value="mc"{% if medium_filter == 'mc' %} selected{% endif %}>MC vorhanden</option><option value="missing_mc"{% if medium_filter == 'missing_mc' %} selected{% endif %}>MC fehlt</option></optgroup><optgroup label="LP"><option value="lp"{% if medium_filter == 'lp' %} selected{% endif %}>LP vorhanden</option><option value="missing_lp"{% if medium_filter == 'missing_lp' %} selected{% endif %}>LP fehlt</option></optgroup><optgroup label="CD"><option value="cd"{% if medium_filter == 'cd' %} selected{% endif %}>CD vorhanden</option><option value="missing_cd"{% if medium_filter == 'missing_cd' %} selected{% endif %}>CD fehlt</option></optgroup></select></label>
+  <button type="submit">Anzeigen</button>
+  {% if q or cover_filter or medium_filter %}<a class="button secondary" href="/folders/series?name={{ series_name|urlencode }}">Filter zurücksetzen</a>{% endif %}
+</form>
+
+<div class="section-heading"><div><p class="eyebrow">Ordnerinhalt</p><h2>{{ groups|length }} passende Unterordner</h2></div></div>
+{% if shown_entries %}<form class="bulk-media" method="post" action="/folders/media/bulk" onsubmit="return confirm('Die ausgewählten Medien wirklich bei allen {{ shown_entries }} angezeigten Hörspielen als vorhanden markieren?')">
+  <div><strong>Alle {{ shown_entries }} angezeigten Hörspiele markieren als</strong><small>Vorhandene andere Medienangaben bleiben erhalten.</small></div>
+  {% for group in groups %}{% for entry in group.entries.values() %}<input type="hidden" name="path_keys" value="{{ entry.path_key }}">{% endfor %}{% endfor %}
+  <input type="hidden" name="name" value="{{ series_name }}"><input type="hidden" name="return_q" value="{{ q }}"><input type="hidden" name="return_cover" value="{{ cover_filter }}"><input type="hidden" name="return_medium" value="{{ medium_filter }}">
+  <label><input type="checkbox" name="mc"> MC</label><label><input type="checkbox" name="lp"> LP</label><label><input type="checkbox" name="cd"> CD</label><button type="submit">Für alle speichern</button>
+</form>{% endif %}
+<form class="range-media" method="post" action="/folders/media/range" onsubmit="return confirm('Den ausgewählten Folgenbereich wirklich gemeinsam als vorhanden markieren?')">
+  <input type="hidden" name="name" value="{{ series_name }}">
+  <div><strong>Folgenbereich gemeinsam markieren</strong><small>Andere Folgen und vorhandene Medienangaben bleiben unverändert.</small></div>
+  <label>Von Folge<input type="number" name="episode_from" min="0" max="9999" value="1" required></label>
+  <label>Bis Folge<input type="number" name="episode_to" min="0" max="9999" value="{{ summary.entries }}" required></label>
+  <label><input type="checkbox" name="mc"> MC</label><label><input type="checkbox" name="lp"> LP</label><label><input type="checkbox" name="cd"> CD</label>
+  <button type="submit">Bereich speichern</button>
+</form>
+<section class="folder-list">
+{% for group in groups %}
+<details class="folder-group"{% if open_group == group.name or q or cover_filter or medium_filter %} open{% endif %}>
+  <summary><img class="folder-group-cover" src="/episodes/{{ group.cover_episode_id }}/cover" alt="Cover {{ group.name }}" loading="lazy"><span><strong>{{ group.name }}</strong><small>{{ group.entries|length }} Einträge · {{ group.audio_files }} Audiodateien</small></span><span class="folder-chevron">›</span></summary>
+  <div class="folder-entries">
+  {% for entry in group.entries.values()|sort(attribute='name') %}
+    <article class="folder-entry" id="{{ entry.dom_id }}">
+      {% if entry.embedded_cover_path or entry.cover_path %}<img src="/folders/cover?path_key={{ entry.path_key|urlencode }}" alt="Cover {{ entry.name }}" loading="lazy">{% else %}<img src="/episodes/{{ entry.cover_episode_id }}/cover" alt="Cover {{ entry.name }}" loading="lazy">{% endif %}
+      <div class="folder-entry-name"><strong>{{ entry.name }}</strong><small>{{ entry.audio_files }} Audiodatei{% if entry.audio_files != 1 %}en{% endif %}</small><div class="cover-meta">{% if entry.cover_path %}<span class="cover-source-badge manual">Discogs / manuell</span>{% elif entry.embedded_cover_path %}<span class="cover-source-badge id3">Cover aus MP3</span>{% elif entry.has_detected_cover %}<span class="cover-source-badge folder">Ordnercover</span>{% else %}<span class="cover-source-badge missing">Kein Cover</span>{% endif %}<a class="cover-search-link" href="/folders/cover-search?name={{ series_name|urlencode }}&path_key={{ entry.path_key|urlencode }}">{{ 'Cover ersetzen' if entry.has_cover else 'Cover im Netz suchen' }}</a>{% if entry.cover_source_url %}<a class="cover-credit" href="{{ entry.cover_source_url }}" target="_blank" rel="noopener">Quelle</a>{% endif %}</div></div>
+      <form method="post" action="/folders/media">
+        <input type="hidden" name="name" value="{{ series_name }}"><input type="hidden" name="path_key" value="{{ entry.path_key }}">
+        <input type="hidden" name="return_q" value="{{ q }}"><input type="hidden" name="return_cover" value="{{ cover_filter }}"><input type="hidden" name="return_medium" value="{{ medium_filter }}"><input type="hidden" name="open_group" value="{{ group.name }}"><input type="hidden" name="anchor" value="{{ entry.dom_id }}">
+        <label class="medium-digital"><input type="checkbox" checked disabled> Digital</label><label><input type="checkbox" name="mc"{% if entry.mc %} checked{% endif %}> MC</label><label><input type="checkbox" name="lp"{% if entry.lp %} checked{% endif %}> LP</label><label><input type="checkbox" name="cd"{% if entry.cd %} checked{% endif %}> CD</label><button class="small-button" type="submit">Speichern</button>
+      </form>
+    </article>
+  {% endfor %}
+  </div>
+</details>
+{% else %}<div class="empty"><h2>Keine passenden Hörspiele gefunden</h2><p>Ändere den Suchbegriff oder setze die Filter zurück.</p></div>{% endfor %}
+</section>
+{% endblock %}

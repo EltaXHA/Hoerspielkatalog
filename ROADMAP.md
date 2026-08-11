@@ -20,8 +20,10 @@
 - Abgleich zwischen Referenzkatalog und privatem Bestand
 - Dubletten- und Lückenerkennung
 
-## Milestone 4 – Komfort und Austausch
+## Milestone 4 – Bestandsqualität und Bedienkomfort
 
-- Suche, Filter und Statistiken
-- Export, Sicherung und Wiederherstellung
-- paketierter lokaler Windows-Start
+- Suche, Filter und Statistiken (umgesetzt auf `codex/milestone-4-search`)
+- sichere Neuanalyse vorhandener Tracks und Ausgabevarianten
+- schrittweise Verbesserung weiterer Datei- und Ordnerstrukturen
+- einheitliche, kompakte Serien-, Folgen- und Detailansichten
+- Export und manuelle Sicherungsverwaltung derzeit nachrangig

@@ -4,12 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Hörspielarchiv{% endblock %}</title>
-  <link rel="stylesheet" href="{{ url_for('static', path='style.css') }}">
+  <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-<header>
+<header class="site-header">
   <a class="brand" href="/">🎧 Hörspielarchiv <small>v0.5</small></a>
-  <nav><a href="/">Serien</a><a href="/import">Import</a><a href="/duplicates">Dubletten</a><a href="/reference">Referenzkatalog</a><a href="/rules">Lernregeln</a></nav>
+  <nav aria-label="Hauptnavigation"><a class="{% if request.url.path == '/' or request.url.path.startswith('/folders/') %}active{% endif %}" href="/">Ordnerübersicht</a><a class="{% if request.url.path == '/completeness' %}active{% endif %}" href="/completeness">Bestandsprüfung</a><a class="{% if request.url.path == '/catalog' or request.url.path.startswith('/series/') or request.url.path.startswith('/episodes/') %}active{% endif %}" href="/catalog">Katalog</a><a class="{% if request.url.path == '/search' %}active{% endif %}" href="/search">Suche</a><a class="{% if request.url.path == '/statistics' %}active{% endif %}" href="/statistics">Statistik</a><a class="{% if request.url.path.startswith('/import') %}active{% endif %}" href="/import">Import</a><a class="{% if request.url.path.startswith('/duplicates') or request.url.path == '/reanalysis' or request.url.path == '/review' %}active{% endif %}" href="/duplicates">Prüfen</a><a class="{% if request.url.path.startswith('/reference') %}active{% endif %}" href="/reference">Referenzkatalog</a><a class="{% if request.url.path.startswith('/rules') %}active{% endif %}" href="/rules">Lernregeln</a><a class="{% if request.url.path.startswith('/auth/') %}active{% endif %}" href="/auth/setup">Zugang</a></nav>
 </header>
 <main>{% block content %}{% endblock %}</main>
 </body>

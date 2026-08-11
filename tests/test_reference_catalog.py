@@ -54,3 +54,63 @@ def test_bundled_a_team_catalog_contains_12_verified_episodes():
     assert {row.series_name for row in rows} == {'A-Team'}
     assert [row.episode_number for row in rows] == [str(number) for number in range(1, 13)]
     assert all(row.valid and row.publisher == 'EUROPA' for row in rows)
+
+
+def test_bundled_airwolf_catalog_contains_20_verified_episodes():
+    from pathlib import Path
+    path = Path(__file__).parents[1] / 'app' / 'static' / 'referenz-airwolf.csv'
+    rows, encoding = parse_reference_csv(path.read_bytes())
+    assert encoding == 'utf-8'
+    assert len(rows) == 20
+    assert {row.series_name for row in rows} == {'Airwolf'}
+    assert [row.episode_number for row in rows] == [str(number) for number in range(1, 21)]
+    assert all(row.valid and row.publisher == 'EUROPA' for row in rows)
+
+
+def test_bundled_classics_catalog_contains_ten_complete_series():
+    from collections import Counter
+    from pathlib import Path
+    path = Path(__file__).parents[1] / 'app' / 'static' / 'referenz-klassiker-paket-1.csv'
+    rows, encoding = parse_reference_csv(path.read_bytes())
+    assert encoding == 'utf-8'
+    assert len(rows) == 77
+    assert Counter(row.series_name for row in rows) == {
+        'Commander Perkins': 9,
+        'Computer-Kids': 6,
+        'Cop & Co': 6,
+        'Dallas': 10,
+        'Detektiv Clipper': 2,
+        'BraveStarr': 6,
+        'Burg Schreckenstein': 5,
+        'Funk-Füchse': 15,
+        'Flash Gordon': 10,
+        'Abenteuer-Serie': 8,
+    }
+    assert all(row.valid and row.publisher == 'EUROPA' for row in rows)
+
+
+def test_bundled_second_classics_catalog_contains_eleven_series():
+    from collections import Counter
+    from pathlib import Path
+    path = Path(__file__).parents[1] / 'app' / 'static' / 'referenz-klassiker-paket-2.csv'
+    rows, encoding = parse_reference_csv(path.read_bytes())
+    assert encoding == 'utf-8'
+    assert len(rows) == 189
+    assert Counter(row.series_name for row in rows) == {
+        'ALF': 40,
+        'Bestseller-Serie': 10,
+        'Captian Blitz und seine Freunde': 24,
+        'Carrera': 10,
+        'Die Dr3i': 8,
+        'Die Pizzabande': 7,
+        'H G Francis Gruselserie alt 1-18': 18,
+        'Hexe Schrumpeldei': 11,
+        'Hui Buh, das Schloßgespenst': 23,
+        'Knight Rider': 26,
+        'Locke': 12,
+    }
+    assert all(row.valid for row in rows)
+    blitz = [row for row in rows if row.series_name == 'Captian Blitz und seine Freunde']
+    assert [row.episode_number for row in blitz] == [str(number) for number in range(1, 25)]
+    assert {row.publisher for row in blitz[:11]} == {'Kiosk'}
+    assert {row.publisher for row in blitz[11:]} == {'Maritim'}

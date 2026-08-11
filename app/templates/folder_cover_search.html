@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Cover suchen – Hörspielarchiv{% endblock %}
+{% block content %}
+<a class="back" href="/folders/series?name={{ series_name|urlencode }}">← Zurück zu {{ series_name }}</a>
+{% if token_saved %}<div class="notice">Discogs-Zugang eingerichtet. Die Suche verwendet jetzt Discogs.</div>{% endif %}
+<section class="hero"><div><p class="eyebrow">Fehlendes Cover</p><h1>{{ entry.name }}</h1><p>Discogs wird bevorzugt, MusicBrainz dient als Rückfall. Erst deine Bestätigung speichert ein Bild im Hörspielordner.</p></div></section>
+{% if not discogs_configured %}<section class="panel discogs-setup"><h2>Discogs als bevorzugte Quelle einrichten</h2><p>Erzeuge in deinem Discogs-Konto einen persönlichen Zugangsschlüssel und füge ihn hier ein. Er bleibt ausschließlich in deiner lokalen Datenbank und wird anschließend nicht mehr angezeigt.</p><p><a href="https://www.discogs.com/settings/developers" target="_blank" rel="noopener">Discogs-Zugangsschlüssel erstellen</a></p><form method="post" action="/settings/discogs-token"><input type="hidden" name="return_name" value="{{ series_name }}"><input type="hidden" name="return_path_key" value="{{ entry.path_key }}"><label>Persönlicher Discogs-Schlüssel<input type="password" name="token" autocomplete="off" required></label><button type="submit">Discogs einrichten</button></form></section>{% endif %}
+<form class="toolbar search" method="get" action="/folders/cover-search"><input type="hidden" name="name" value="{{ series_name }}"><input type="hidden" name="path_key" value="{{ entry.path_key }}"><input name="q" value="{{ query }}" placeholder="Suchbegriff anpassen"><button>Suchen</button></form>
+{% if suggestions %}<p class="hint">Suchergebnisse von <strong>{{ provider }}</strong></p>{% endif %}
+{% if error %}<div class="notice warning">{{ error }}</div>{% endif %}
+<section class="cover-results">
+{% for item in suggestions %}<article class="cover-result"><img src="{{ item.image_url }}" alt="Cover {{ item.title }}" loading="lazy"><div><h2>{{ item.title }}</h2><p>{{ item.artist }}{% if item.date %} · {{ item.date }}{% endif %}</p><a href="{{ item.source_url }}" target="_blank" rel="noopener">Daten bereitgestellt von {{ 'Discogs' if item.provider == 'discogs' else 'MusicBrainz' }}</a><form method="post" action="/folders/cover-use" onsubmit="return confirm('Dieses Cover wirklich im Hörspielordner speichern?')"><input type="hidden" name="name" value="{{ series_name }}"><input type="hidden" name="path_key" value="{{ entry.path_key }}"><input type="hidden" name="provider" value="{{ item.provider }}"><input type="hidden" name="release_id" value="{{ item.release_id }}"><button type="submit">Dieses Cover verwenden</button></form></div></article>
+{% else %}{% if not error %}<div class="empty"><h2>Keine Cover gefunden</h2><p>Versuche einen kürzeren Suchbegriff aus Serienname, Folgennummer und Titel.</p></div>{% endif %}{% endfor %}
+</section>
+{% endblock %}

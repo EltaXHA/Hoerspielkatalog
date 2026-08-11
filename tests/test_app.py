@@ -4,9 +4,11 @@ from fastapi.testclient import TestClient
 
 from app.main import app
 from app.database import SessionLocal
-from app.models import (AppSetting, Episode, LearningRule, MediaItem,
+from app.models import (AppSetting, Episode, FolderMediaStatus, LearningRule, MediaItem,
                         ReferenceEpisode, Series, Track)
 from app.preview_store import MAX_UPLOAD_BYTES
+from app.auth import (AUTH_PASSWORD_KEY, AUTH_SECRET_KEY, AUTH_USERNAME_KEY,
+                      SESSION_COOKIE)
 from sqlalchemy import func, select
 
 
@@ -15,6 +17,414 @@ def test_dashboard_is_runnable():
         response = client.get("/")
     assert response.status_code == 200
     assert "Hörspielarchiv" in response.text
+    assert "Ordnerübersicht" in response.text
+    assert 'href="/static/style.css"' in response.text
+    assert 'href="http://testserver/static/style.css"' not in response.text
+    assert 'Fehlende Folgen prüfen' in response.text
+    with TestClient(app) as client:
+        catalog = client.get('/catalog')
+    assert catalog.status_code == 200
+
+
+def test_completeness_page_is_available():
+    with TestClient(app) as client:
+        response = client.get('/completeness', params={'q': 'kein-treffer'})
+    assert response.status_code == 200
+    assert 'Welche Folgen fehlen?' in response.text
+
+
+def test_health_endpoint_is_lightweight_and_available():
+    with TestClient(app) as client:
+        response = client.get('/health')
+    assert response.status_code == 200
+    assert response.json() == {'status': 'ok'}
+
+
+def test_access_can_be_configured_and_protects_archive():
+    keys = (AUTH_USERNAME_KEY, AUTH_PASSWORD_KEY, AUTH_SECRET_KEY)
+    with SessionLocal() as db:
+        previous = {key: db.get(AppSetting, key).value
+                    for key in keys if db.get(AppSetting, key)}
+        for key in keys:
+            setting = db.get(AppSetting, key)
+            if setting:
+                db.delete(setting)
+        db.commit()
+    try:
+        with TestClient(app) as client:
+            setup_page = client.get('/auth/setup')
+            assert setup_page.status_code == 200
+            assert 'Zugang einrichten' in setup_page.text
+
+            setup = client.post('/auth/setup', data={
+                'username': 'archiv-admin',
+                'password': 'eine-sehr-lange-testphrase',
+                'password_confirm': 'eine-sehr-lange-testphrase',
+            }, follow_redirects=False)
+            assert setup.status_code == 303
+            assert SESSION_COOKIE in setup.cookies
+
+            client.cookies.clear()
+            protected = client.get('/', follow_redirects=False)
+            assert protected.status_code == 303
+            assert protected.headers['location'].startswith('/auth/login')
+
+            failed = client.post('/auth/login', data={
+                'username': 'archiv-admin', 'password': 'falsch', 'next_path': '/',
+            })
+            assert failed.status_code == 401
+
+            logged_in = client.post('/auth/login', data={
+                'username': 'archiv-admin',
+                'password': 'eine-sehr-lange-testphrase',
+                'next_path': '//example.invalid',
+            }, follow_redirects=False)
+            assert logged_in.status_code == 303
+            assert logged_in.headers['location'] == '/'
+            assert client.get('/').status_code == 200
+
+            logged_out = client.post('/auth/logout', follow_redirects=False)
+            assert logged_out.status_code == 303
+            assert client.get('/', follow_redirects=False).status_code == 303
+
+        with SessionLocal() as db:
+            stored = db.get(AppSetting, AUTH_PASSWORD_KEY)
+            assert stored and 'eine-sehr-lange-testphrase' not in stored.value
+            assert stored.value.startswith('pbkdf2_sha256$')
+    finally:
+        with SessionLocal() as db:
+            for key in keys:
+                setting = db.get(AppSetting, key)
+                if setting:
+                    db.delete(setting)
+            for key, value in previous.items():
+                db.add(AppSetting(key=key, value=value))
+            db.commit()
+
+
+def test_dashboard_offers_background_id3_scan(monkeypatch):
+    monkeypatch.setattr('app.main.cover_scan_job.status', lambda: {
+        'state': 'idle', 'total': 0, 'processed': 0, 'covers_found': 0,
+        'current_series': '', 'error': '',
+    })
+    started_with = []
+    monkeypatch.setattr(
+        'app.main.cover_scan_job.start',
+        lambda names, cache: started_with.append(names) or True,
+    )
+    with TestClient(app) as client:
+        page = client.get('/')
+        response = client.post('/folders/embedded-covers/all', follow_redirects=False)
+
+    assert 'Alle ID3-Cover prüfen' in page.text
+    assert response.status_code == 303
+    assert response.headers['location'] == '/?id3_scan=started'
+    assert started_with and isinstance(started_with[0], list)
+
+
+def test_dashboard_shows_total_physical_media_counts():
+    path_key = 'physical-dashboard-count-test'
+    with SessionLocal() as db:
+        db.add(FolderMediaStatus(path_key=path_key, mc=True, cd=True, lp=False))
+        db.commit()
+    try:
+        with TestClient(app) as client:
+            page = client.get('/')
+        assert re.search(r'<strong>\d+</strong><span>MC vorhanden</span>', page.text)
+        assert re.search(r'<strong>\d+</strong><span>CD vorhanden</span>', page.text)
+        assert re.search(r'<strong>\d+</strong><span>LP vorhanden</span>', page.text)
+    finally:
+        with SessionLocal() as db:
+            status = db.get(FolderMediaStatus, path_key)
+            if status:
+                db.delete(status)
+                db.commit()
+
+
+def test_physical_dashboard_stat_filters_series_and_forwards_medium():
+    series_name = 'Physical-Filter-Web-Test'
+    path_key = rf'{series_name.casefold()}\folge 01'
+    with SessionLocal() as db:
+        series = Series(name=series_name)
+        db.add(series)
+        db.flush()
+        series_id = series.id
+        episode = Episode(series_id=series.id, source_key='physical-filter',
+                          detected_title='Folge 01', confidence=90)
+        db.add(episode)
+        db.flush()
+        db.add(Track(episode_id=episode.id,
+                     original_path=rf'Z:\{series_name}\Folge 01\01.mp3',
+                     filename='01.mp3', extension='mp3'))
+        db.add(FolderMediaStatus(path_key=path_key, mc=True))
+        db.commit()
+    try:
+        with TestClient(app) as client:
+            page = client.get('/', params={'physical': 'mc'})
+        assert 'Filter: MC vorhanden' in page.text
+        assert series_name in page.text
+        assert f'medium=mc' in page.text
+    finally:
+        with SessionLocal() as db:
+            status = db.get(FolderMediaStatus, path_key)
+            if status:
+                db.delete(status)
+            db.delete(db.get(Series, series_id))
+            db.commit()
+
+
+def test_manual_folder_cover_has_priority_over_embedded_cover(monkeypatch, tmp_path):
+    path_key = 'cover-priority-web-test'
+    manual = tmp_path / 'manual.jpg'
+    embedded = tmp_path / 'embedded.jpg'
+    manual.write_bytes(b'manual-cover')
+    embedded.write_bytes(b'embedded-cover')
+    with SessionLocal() as db:
+        db.add(FolderMediaStatus(
+            path_key=path_key, cover_path=str(manual),
+            embedded_cover_path=str(embedded)))
+        db.commit()
+    monkeypatch.setattr('app.main._safe_local_cover', lambda path, root: manual)
+    monkeypatch.setattr(
+        'app.main._safe_private_cover', lambda path, root: embedded if path else None)
+    try:
+        with TestClient(app) as client:
+            response = client.get('/folders/cover', params={'path_key': path_key})
+        assert response.status_code == 200
+        assert response.content == b'manual-cover'
+    finally:
+        with SessionLocal() as db:
+            status = db.get(FolderMediaStatus, path_key)
+            if status:
+                db.delete(status)
+                db.commit()
+
+
+def test_private_cover_migrates_legacy_windows_cache_path(tmp_path):
+    from app.main import _safe_private_cover
+
+    cache = tmp_path / 'private_covers'
+    cache.mkdir()
+    expected = cache / 'abc123.jpg'
+    expected.write_bytes(b'cover')
+
+    result = _safe_private_cover(
+        r'H:\Projekte\Hoerspielarchiv\private_covers\abc123.jpg', cache)
+
+    assert result == expected.resolve()
+
+
+def test_folder_media_status_can_be_saved_without_changing_catalog_media():
+    with TestClient(app) as client:
+        with SessionLocal() as db:
+            series = Series(name='Folder-Media-Web-Test')
+            db.add(series)
+            db.flush()
+            episode = Episode(series_id=series.id, source_key='folder-media',
+                              detected_title='Test', confidence=90)
+            db.add(episode)
+            db.flush()
+            db.add(Track(episode_id=episode.id,
+                         original_path=r'Z:\Folder-Media-Web-Test\Folge 01\01.mp3',
+                         filename='01.mp3', extension='mp3'))
+            db.commit()
+            episode_id = episode.id
+            series_id = series.id
+        response = client.post('/folders/media', data={
+            'name': 'Folder-Media-Web-Test',
+            'path_key': r'folder-media-web-test\folge 01',
+            'mc': 'on', 'cd': 'on',
+            'return_q': 'Folge', 'return_cover': 'missing',
+            'return_medium': 'mc', 'open_group': 'Folge 01',
+            'anchor': 'entry-test',
+        }, follow_redirects=False)
+        assert response.status_code == 303
+        assert 'q=Folge' in response.headers['location']
+        assert 'cover=missing' in response.headers['location']
+        assert 'medium=mc' in response.headers['location']
+        assert response.headers['location'].endswith('#entry-test')
+    with SessionLocal() as db:
+        status = db.get(FolderMediaStatus, r'folder-media-web-test\folge 01')
+        assert status and status.mc and status.cd and not status.lp
+        assert db.scalar(select(func.count()).select_from(MediaItem).where(
+            MediaItem.episode_id == episode_id)) == 0
+        db.delete(status)
+        db.delete(db.get(Series, series_id))
+        db.commit()
+
+
+def test_folder_media_can_be_added_to_all_displayed_entries_at_once():
+    with TestClient(app) as client:
+        with SessionLocal() as db:
+            series = Series(name='Folder-Bulk-Media-Web-Test')
+            db.add(series)
+            db.flush()
+            series_id = series.id
+            keys = []
+            for index in (1, 2):
+                episode = Episode(series_id=series.id, source_key=f'bulk-{index}',
+                                  detected_title=f'Folge {index}', confidence=90)
+                db.add(episode)
+                db.flush()
+                folder = f'Folge {index:02d}'
+                db.add(Track(episode_id=episode.id,
+                             original_path=rf'Z:\Folder-Bulk-Media-Web-Test\{folder}\01.mp3',
+                             filename='01.mp3', extension='mp3'))
+                keys.append(rf'folder-bulk-media-web-test\{folder.casefold()}')
+            db.commit()
+        response = client.post('/folders/media/bulk', data={
+            'name': 'Folder-Bulk-Media-Web-Test',
+            'path_keys': keys,
+            'mc': 'on',
+        }, follow_redirects=False)
+        assert response.status_code == 303
+        assert 'saved=bulk' in response.headers['location']
+        assert 'updated=2' in response.headers['location']
+    with SessionLocal() as db:
+        statuses = [db.get(FolderMediaStatus, key) for key in keys]
+        assert all(status and status.mc and not status.lp and not status.cd
+                   for status in statuses)
+        for status in statuses:
+            db.delete(status)
+        db.delete(db.get(Series, series_id))
+        db.commit()
+
+
+def test_folder_media_can_be_added_for_episode_number_range():
+    with TestClient(app) as client:
+        with SessionLocal() as db:
+            series = Series(name='Folder-Range-Media-Web-Test')
+            db.add(series)
+            db.flush()
+            series_id = series.id
+            keys = []
+            for index in range(1, 5):
+                episode = Episode(
+                    series_id=series.id, source_key=f'range-{index}',
+                    episode_number=f'{index:03d}', detected_title=f'Folge {index}',
+                    confidence=90,
+                )
+                db.add(episode)
+                db.flush()
+                filename = f'Serie {index:03d} - Test.mp3'
+                db.add(Track(
+                    episode_id=episode.id,
+                    original_path=rf'Z:\Folder-Range-Media-Web-Test\{filename}',
+                    filename=filename, extension='mp3',
+                ))
+                keys.append(rf'folder-range-media-web-test\{filename}'.casefold())
+            db.commit()
+        page = client.get('/folders/series', params={
+            'name': 'Folder-Range-Media-Web-Test',
+        })
+        assert 'Folgenbereich gemeinsam markieren' in page.text
+        response = client.post('/folders/media/range', data={
+            'name': 'Folder-Range-Media-Web-Test',
+            'episode_from': '1', 'episode_to': '3', 'mc': 'on',
+        }, follow_redirects=False)
+        assert response.status_code == 303
+        assert 'saved=range' in response.headers['location']
+        assert 'updated=3' in response.headers['location']
+    with SessionLocal() as db:
+        statuses = [db.get(FolderMediaStatus, key) for key in keys]
+        assert all(status and status.mc for status in statuses[:3])
+        assert statuses[3] is None
+        for status in statuses:
+            if status:
+                db.delete(status)
+        db.delete(db.get(Series, series_id))
+        db.commit()
+
+
+def test_review_page_is_paginated_and_filterable():
+    with TestClient(app) as client:
+        response = client.get('/review', params={'q': 'kein-solcher-review-eintrag'})
+    assert response.status_code == 200
+    assert '0 Einträge zu prüfen' in response.text
+
+
+def test_search_and_statistics_pages_are_available():
+    with TestClient(app) as client:
+        search = client.get('/search', params={'q': 'nicht-vorhandener-testbegriff'})
+        statistics = client.get('/statistics')
+    assert search.status_code == 200
+    assert 'Archiv durchsuchen' in search.text
+    assert 'Keine passenden Folgen gefunden' in search.text
+    assert statistics.status_code == 200
+    assert 'Sammlungsstatistik' in statistics.text
+
+
+def test_reanalysis_page_and_confirmed_series_processing():
+    with TestClient(app) as client:
+        with SessionLocal() as db:
+            series = Series(name='Reanalysis-Web-Test')
+            db.add(series)
+            db.flush()
+            episode_ids = []
+            for index in (1, 2):
+                episode = Episode(series_id=series.id, source_key=f'reanalysis-{index}',
+                                  episode_number='001', detected_title=f'Teil {index}', confidence=80)
+                db.add(episode)
+                db.flush()
+                episode_ids.append(episode.id)
+                path = rf'Z:\Reanalysis-Web-Test\001 - Pilot\{index:02d} - Teil.mp3'
+                db.add(Track(episode_id=episode.id, original_path=path,
+                             filename=f'{index:02d} - Teil.mp3', extension='mp3'))
+            db.commit()
+            series_id = series.id
+        page = client.get('/reanalysis')
+        assert page.status_code == 200
+        assert 'Reanalysis-Web-Test' in page.text
+        response = client.post('/reanalysis/apply', data={'series_id': series_id},
+                               follow_redirects=False)
+        assert response.status_code == 303
+        assert 'processed=1' in response.headers['location']
+    with SessionLocal() as db:
+        assert db.scalar(select(func.count()).select_from(Episode).where(
+            Episode.series_id == series_id)) == 1
+
+
+def test_series_can_be_renamed_from_reanalysis():
+    with TestClient(app) as client:
+        with SessionLocal() as db:
+            series = Series(name='Captian Rename Test')
+            db.add(series)
+            db.commit()
+            series_id = series.id
+        response = client.post(f'/series/{series_id}/rename', data={
+            'name': 'Captain Rename Test', 'return_to': 'reanalysis',
+        }, follow_redirects=False)
+        assert response.status_code == 303
+        assert response.headers['location'] == '/reanalysis?renamed=1'
+    with SessionLocal() as db:
+        assert db.get(Series, series_id).name == 'Captain Rename Test'
+
+
+def test_reanalysis_applies_safe_single_episode_metadata_update():
+    with TestClient(app) as client:
+        with SessionLocal() as db:
+            series = Series(name='Metadata-Refresh-Web-Test')
+            db.add(series)
+            db.flush()
+            episode = Episode(series_id=series.id, source_key='metadata-refresh',
+                              detected_title='Testserie - 07 Der neue Titel',
+                              recognition_status='review', confidence=25)
+            db.add(episode)
+            db.flush()
+            db.add(Track(episode_id=episode.id,
+                         original_path=r'Z:\Metadata-Refresh-Web-Test\Testserie - 07 Der neue Titel.mp3',
+                         filename='Testserie - 07 Der neue Titel.mp3', extension='mp3'))
+            db.commit()
+            series_id, episode_id = series.id, episode.id
+        response = client.post('/reanalysis/apply', data={'series_id': series_id},
+                               follow_redirects=False)
+        assert response.status_code == 303
+        assert 'updated=1' in response.headers['location']
+    with SessionLocal() as db:
+        refreshed = db.get(Episode, episode_id)
+        assert refreshed.episode_number == '007'
+        assert refreshed.detected_title == 'Der neue Titel'
+        assert refreshed.recognition_status == 'recognized'
 
 
 def test_openapi_is_available():
@@ -228,6 +638,31 @@ def test_series_page_handles_mixed_numbered_and_unnumbered_tracks():
         assert response.status_code == 200
         assert response.text.index('01.mp3') < response.text.index('without.mp3')
         assert '<details open' not in response.text
+
+
+def test_series_page_shows_owned_media_badges_without_opening_details():
+    with TestClient(app) as client:
+        with SessionLocal() as db:
+            series = Series(name='Visible-Media-Badge-Test')
+            db.add(series)
+            db.flush()
+            episode = Episode(series_id=series.id, source_key='media-badge',
+                              episode_number='001', detected_title='Medientest', confidence=90)
+            db.add(episode)
+            db.flush()
+            db.add_all([
+                Track(episode_id=episode.id, original_path=r'Z:\Badge\one.mp3',
+                      filename='one.mp3', extension='mp3'),
+                MediaItem(episode_id=episode.id, medium='mc', owned=True),
+                MediaItem(episode_id=episode.id, medium='cd', owned=False),
+            ])
+            db.commit()
+            series_id = series.id
+        response = client.get(f'/series/{series_id}')
+        assert response.status_code == 200
+        assert '>Digital<' in response.text
+        assert '>MC vorhanden<' in response.text
+        assert '>CD vorhanden<' not in response.text
 
 
 def test_episode_detail_offers_manual_number_and_title_correction():

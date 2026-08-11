@@ -119,3 +119,32 @@ def test_collection_group_matching_source_name_stays_in_source_series():
     assert proposal.unresolved_episodes == 1
     assert [group.target_name for group in proposal.groups] == [
         'Professor van Dusen - Die neuen Fälle']
+
+
+def test_named_captain_future_subseries_are_proposed_separately():
+    engine = create_engine('sqlite://')
+    Base.metadata.create_all(engine)
+    db = sessionmaker(bind=engine)()
+    source = Series(name='Capitain Future')
+    db.add(source)
+    db.flush()
+    folders = (
+        'Captain Future',
+        'Captain Future - Der Triumph',
+        'Captain Future - Herausforderung',
+        'Captain Future - The Return of Captain Future',
+    )
+    for index, folder in enumerate(folders, 1):
+        episode = Episode(series_id=source.id, source_key=f'future-{index}',
+                          episode_number='001', detected_title='Test', confidence=90)
+        db.add(episode)
+        db.flush()
+        path = rf'Z:\Capitain Future (Poly)\{folder}\Captain Future - Folge 01 - Test\Track 01.mp3'
+        db.add(Track(episode_id=episode.id, original_path=path,
+                     filename='Track 01.mp3', extension='mp3'))
+    db.commit()
+
+    proposal = analyze_series_collections(db)[0]
+    assert proposal.unresolved_episodes == 0
+    assert {group.target_name for group in proposal.groups} == set(folders)
+    assert proposal.movable_episodes == 4

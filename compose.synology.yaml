@@ -1,0 +1,19 @@
+services:
+  hoerspielarchiv:
+    build: .
+    container_name: hoerspielarchiv
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      HOERSPIELARCHIV_DATABASE_URL: sqlite:////data/hoerspielkatalog.db
+      HOERSPIELARCHIV_COLLECTION_ROOT: /collection
+      HOERSPIELARCHIV_LEGACY_COLLECTION_ROOT: "Z:\\"
+      HOERSPIELARCHIV_PRIVATE_COVER_DIR: /data/private_covers
+      HOERSPIELARCHIV_MANUAL_COVER_DIR: /data/manual_covers
+      TZ: Europe/Berlin
+    volumes:
+      - "/volume2/music/Hörspiele_Hörbücher/Hörspiele:/collection:ro"
+      - "/volume1/docker/hoerspielarchiv/data:/data"
+    security_opt:
+      - no-new-privileges:true
